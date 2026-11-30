@@ -1747,7 +1747,7 @@ app.get('/api/bap/config', (req, res) => {
 // body: { fileBase64, filename?, year, month }
 //   (구버전 호환) hwpxBase64 도 그대로 받음
 // 전역 express.json 제한(10MB)을 이 라우트만 50MB로 상향
-app.post('/api/bap/parse-menu', express.json({ limit: '50mb' }), async (req, res) => {
+app.post('/api/bap/parse-menu', bapAuth, express.json({ limit: '50mb' }), async (req, res) => {
     try {
         const { fileBase64, hwpxBase64, filename, year, month } = req.body || {};
         const b64 = fileBase64 || hwpxBase64;
@@ -1782,7 +1782,7 @@ app.post('/api/bap/parse-menu', express.json({ limit: '50mb' }), async (req, res
 
 // 교사 검토 의견을 반영해 LLM이 이전 결과 JSON을 수정한다.
 // body: { rawText, previousMenus, feedback, year, month }
-app.post('/api/bap/revise-menu', express.json({ limit: '20mb' }), async (req, res) => {
+app.post('/api/bap/revise-menu', bapAuth, express.json({ limit: '20mb' }), async (req, res) => {
     try {
         const { rawText, previousMenus, feedback, year, month } = req.body || {};
         const y = parseInt(year, 10);
@@ -1882,6 +1882,11 @@ app.post('/api/bap/auth/signup', async (req, res) => {
         if (!bapValidPw(password)) return res.status(400).json({ error: '비밀번호는 4~128자' });
         const cleanName = name.trim();
         const map = (await readData(file)) || {};
+        // 결재자(boss)는 학교마다 처음 한 명만 스스로 가입한다. 그다음부터는 누구나 결재자 출입증을 받아
+        // 결재완료 일지를 지울 수 있게 되므로 막는다(2026-11-30 자문 3-1, Firestore 잠금과 짝).
+        if (role === 'boss' && Object.keys(map).length > 0) {
+            return res.status(403).json({ error: '결재자 계정은 학교마다 처음 한 번만 직접 만들 수 있습니다. 결재자를 바꾸거나 더하려면 백암이 관리자에게 알려 주세요.' });
+        }
         if (map[cleanName]) return res.status(409).json({ error: '이미 가입된 이름입니다. 로그인하거나 다른 이름을 사용하세요.' });
         const { hash, salt } = hashPassword(password);
         const now = new Date().toISOString();

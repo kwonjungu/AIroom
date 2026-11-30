@@ -2253,7 +2253,7 @@ async function menuUpload() {
     const b64 = arrayBufferToBase64(buf);
     const res = await fetch('/api/bap/parse-menu', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Bap-School': SCHOOL.key, 'X-Bap-Token': getBapToken() || '' },
       body: JSON.stringify({ fileBase64: b64, filename: file.name, year, month })
     });
     const data = await res.json();
@@ -2411,7 +2411,7 @@ async function muUpload() {
     const b64 = arrayBufferToBase64(buf);
     const res = await fetch('/api/bap/parse-menu', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Bap-School': SCHOOL.key, 'X-Bap-Token': getBapToken() || '' },
       body: JSON.stringify({ fileBase64: b64, filename: file.name, year, month })
     });
     const data = await res.json();
@@ -2517,7 +2517,7 @@ async function mrRevise() {
   try {
     const res = await fetch('/api/bap/revise-menu', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Bap-School': SCHOOL.key, 'X-Bap-Token': getBapToken() || '' },
       body: JSON.stringify({
         rawText: s.rawText,
         previousMenus: collectReviewMenus(),
