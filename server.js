@@ -848,7 +848,7 @@ app.patch('/api/items/:collection/:id', requireAuth, rateLimit('items-patch', 12
         });
         res.json({ success: true });
     } catch (e) {
-        res.status(e.status || 500).json({ error: e.message });
+        res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' });
     }
 });
 
@@ -871,7 +871,7 @@ app.delete('/api/items/:collection/:id', requireAuth, rateLimit('items-delete', 
         });
         res.json({ success: true });
     } catch (e) {
-        res.status(e.status || 500).json({ error: e.message });
+        res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' });
     }
 });
 
@@ -890,7 +890,7 @@ app.post('/api/items/:collection/reorder', requireAuth, async (req, res) => {
         });
         res.json({ success: true });
     } catch (e) {
-        res.status(e.status || 500).json({ error: e.message });
+        res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' });
     }
 });
 
@@ -908,7 +908,7 @@ app.post('/api/items/:collection/replace', requireAuth, async (req, res) => {
         });
         res.json({ success: true });
     } catch (e) {
-        res.status(e.status || 500).json({ error: e.message });
+        res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' });
     }
 });
 
@@ -930,7 +930,7 @@ app.patch('/api/vibe-progress/items/:id', requireAuthOrVibe, async (req, res) =>
         });
         res.json({ success: true });
     } catch (e) {
-        res.status(e.status || 500).json({ error: e.message });
+        res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' });
     }
 });
 
@@ -1012,7 +1012,7 @@ app.patch('/api/sections/:secId/items/:itemId', requireAuth, async (req, res) =>
             await writeData('sections.json', arr);
         });
         res.json({ success: true });
-    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 app.delete('/api/sections/:secId/items/:itemId', requireAuth, async (req, res) => {
@@ -1027,7 +1027,7 @@ app.delete('/api/sections/:secId/items/:itemId', requireAuth, async (req, res) =
             await writeData('sections.json', arr);
         });
         res.json({ success: true });
-    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 app.post('/api/sections/:secId/items/reorder', requireAuth, async (req, res) => {
@@ -1044,7 +1044,7 @@ app.post('/api/sections/:secId/items/reorder', requireAuth, async (req, res) => 
             await writeData('sections.json', arr);
         });
         res.json({ success: true });
-    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 // ----- tabs.json 내부 nested (tab → section → item) -----
@@ -1072,7 +1072,7 @@ app.patch('/api/tabs/:tabId/sections/:secId', requireAuth, async (req, res) => {
             await writeData('tabs.json', arr);
         });
         res.json({ success: true });
-    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 app.delete('/api/tabs/:tabId/sections/:secId', requireAuth, async (req, res) => {
@@ -1087,7 +1087,7 @@ app.delete('/api/tabs/:tabId/sections/:secId', requireAuth, async (req, res) => 
             await writeData('tabs.json', arr);
         });
         res.json({ success: true });
-    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 app.post('/api/tabs/:tabId/sections/reorder', requireAuth, async (req, res) => {
@@ -1104,7 +1104,7 @@ app.post('/api/tabs/:tabId/sections/reorder', requireAuth, async (req, res) => {
             await writeData('tabs.json', arr);
         });
         res.json({ success: true });
-    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 app.patch('/api/tabs/:tabId/sections/:secId/items/:itemId', requireAuth, async (req, res) => {
@@ -1125,7 +1125,7 @@ app.patch('/api/tabs/:tabId/sections/:secId/items/:itemId', requireAuth, async (
             await writeData('tabs.json', arr);
         });
         res.json({ success: true });
-    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 app.delete('/api/tabs/:tabId/sections/:secId/items/:itemId', requireAuth, async (req, res) => {
@@ -1142,7 +1142,7 @@ app.delete('/api/tabs/:tabId/sections/:secId/items/:itemId', requireAuth, async 
             await writeData('tabs.json', arr);
         });
         res.json({ success: true });
-    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 // POST /api/collections/:colId/submissions — 자료집계 제출 atomic append
@@ -1162,7 +1162,7 @@ app.post('/api/collections/:colId/submissions', requireAuth, async (req, res) =>
             await writeData('collections.json', arr);
         });
         res.json({ success: true });
-    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 // 탭 간 섹션 이동 (소스 제거 + 타겟 추가를 한 락 안에서)
@@ -1208,7 +1208,7 @@ app.post('/api/sections/move', requireAuth, async (req, res) => {
             });
         });
         res.json({ success: true });
-    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 // Training record PATCH (개별 교직원 기록 수정) — 분산 락으로 read-modify-write 직렬화
@@ -1222,7 +1222,7 @@ app.patch('/api/training-records/:trainingId/:staffId', requireAuth, async (req,
             await writeData('training-records.json', records);
         });
         res.json({ success: true });
-    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 // ===== 방학 근무 (겨울방학 허가원 자동화) =====
@@ -1244,7 +1244,7 @@ app.patch('/api/winter-schedule/entries/:staffId', requireAuth, async (req, res)
             await writeData('winter-schedule.json', ws);
         });
         res.json({ success: true });
-    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 // 방학 세팅 (config 설정) — 인증된 사용자. 이 요청은 전체 entries를 날린다.
@@ -1296,7 +1296,7 @@ app.patch('/api/training-tracker/people/:staffId', requireAuth, async (req, res)
             await writeData('training-tracker.json', tt);
         });
         res.json({ success: true });
-    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 // 항목(열)·조건어 설정 저장 — people은 건드리지 않음 (열을 지워도 기록은 남아 되살릴 수 있음)
@@ -1311,7 +1311,7 @@ app.put('/api/training-tracker/config', requireAuth, async (req, res) => {
             await writeData('training-tracker.json', tt);
         });
         res.json({ success: true });
-    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 // ===== 순찰일지 (방학 교내 순찰) =====
@@ -1331,7 +1331,7 @@ app.patch('/api/patrol-log/days/:date', requireAuth, async (req, res) => {
             await writeData('patrol-log.json', pl);
         });
         res.json({ success: true });
-    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 // 순찰 세팅 — config + days 전체 교체. 이 요청은 기존 순찰 기록을 모두 삭제한다.
@@ -1348,7 +1348,7 @@ app.post('/api/patrol-log/setup', requireAuth, async (req, res) => {
             });
         });
         res.json({ success: true });
-    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 // ===== 공휴일 조회 (date.nager.at + 대체공휴일 + 추가 임시공휴일) =====
@@ -1938,7 +1938,8 @@ async function bapAuth(req, res, next) {
     const sessSchool = sess.school || 'bap'; // 레거시 세션 호환
     if (sessSchool !== school) return res.status(401).json({ error: '다른 학교의 세션입니다. 다시 로그인하세요.' });
     if (sess.role === 'manager') {
-        const acc = ((await readData(bapRoleKey('manager', school))) || {})[sess.name];
+        const mm = (await readData(bapRoleKey('manager', school))) || {};
+        const acc = Object.prototype.hasOwnProperty.call(mm, sess.name) ? mm[sess.name] : null;
         if (!acc || acc.pending) { await bapSessionDel(token); return res.status(401).json({ error: '계정을 쓸 수 없습니다. 다시 로그인하세요.' }); }
     }
     req.bapSession = sess;
@@ -1975,7 +1976,10 @@ app.post('/api/bap/auth/signup', rateLimit('bap-signup', 5, 60000), async (req, 
         if (role === 'boss' && Object.keys(map).length > 0) {
             conflict = [403, '결재자 계정은 학교마다 처음 한 번만 직접 만들 수 있습니다. 결재자를 바꾸거나 더하려면 백암이 관리자에게 알려 주세요.']; return;
         }
-        if (map[cleanName]) { conflict = [409, '이미 가입된 이름입니다. 로그인하거나 다른 이름을 사용하세요.']; return; }
+        if (Object.prototype.hasOwnProperty.call(map, cleanName)) { conflict = [409, '이미 가입된 이름입니다. 로그인하거나 다른 이름을 사용하세요.']; return; }
+        if (role === 'manager' && Object.values(map).filter(a => a && a.pending).length >= 20) {
+            conflict = [429, '승인을 기다리는 가입 신청이 너무 많습니다. 결재자에게 먼저 정리해 달라고 알려 주세요.']; return;
+        }
         const { hash, salt } = hashPassword(password);
         const now = new Date().toISOString();
         // 담당자는 결재자가 승인해야 쓸 수 있다. 주소만 알면 누구나 가입해 일지를 보던 길을 막는다(감사 R2 #3).
@@ -1989,12 +1993,12 @@ app.post('/api/bap/auth/signup', rateLimit('bap-signup', 5, 60000), async (req, 
         res.json({ token, name: cleanName, role, school });
     } catch (e) {
         console.error('[bap signup]', e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: '서버 오류가 발생했습니다.' });
     }
 });
 
 // 로그인
-app.post('/api/bap/auth/login', loginLockGate, async (req, res) => {
+app.post('/api/bap/auth/login', rateLimit('bap-login', 10, 60000), loginLockGate, async (req, res) => {
     try {
         const { role, name, password } = req.body || {};
         const school = resolveSchool(req);
@@ -2003,17 +2007,19 @@ app.post('/api/bap/auth/login', loginLockGate, async (req, res) => {
         if (!bapValidName(name) || !bapValidPw(password)) return res.status(400).json({ error: '이름/비밀번호 형식 오류' });
         const cleanName = name.trim();
         const map = (await readData(file)) || {};
-        const acc = map[cleanName];
+        const acc = Object.prototype.hasOwnProperty.call(map, cleanName) ? map[cleanName] : null;
         if (!acc) return res.status(404).json({ error: '가입되지 않은 이름입니다.' });
+        // 승인 대기 계정은 비밀번호를 맞춰 보지도, 성공으로 기록하지도 않는다.
+        // 성공 기록은 로그인 잠금 장부를 비우므로, 먼저 하면 잠금을 풀어 주는 도구가 된다(감사 R3 #1).
+        if (acc.pending) return res.status(403).json({ error: '아직 결재자 승인을 기다리고 있습니다. 승인되면 로그인할 수 있습니다.', pending: true });
         if (!verifyPassword(password, acc.pwHash, acc.pwSalt)) return loginFailed(req, res, '비밀번호가 틀립니다.');
         await loginSucceeded(req);
-        if (acc.pending) return res.status(403).json({ error: '아직 결재자 승인을 기다리고 있습니다. 승인되면 로그인할 수 있습니다.', pending: true });
         const token = generateToken();
         await bapSessionSet(token, { role, school, name: cleanName, createdAt: Date.now() });
         res.json({ token, name: cleanName, role, school });
     } catch (e) {
         console.error('[bap login]', e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: '서버 오류가 발생했습니다.' });
     }
 });
 
@@ -2037,7 +2043,7 @@ app.post('/api/bap/auth/change-password', bapAuth, async (req, res) => {
         const { role, name } = req.bapSession;
         const file = bapRoleKey(role, req.bapSchool);
         const map = (await readData(file)) || {};
-        const acc = map[name];
+        const acc = Object.prototype.hasOwnProperty.call(map, name) ? map[name] : null;
         if (!acc) return res.status(404).json({ error: '계정을 찾을 수 없습니다.' });
         if (!verifyPassword(currentPassword, acc.pwHash, acc.pwSalt)) {
             return res.status(401).json({ error: '현재 비밀번호가 틀립니다.' });
@@ -2049,7 +2055,7 @@ app.post('/api/bap/auth/change-password', bapAuth, async (req, res) => {
         res.json({ ok: true });
     } catch (e) {
         console.error('[bap change-password]', e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: '서버 오류가 발생했습니다.' });
     }
 });
 
@@ -2090,10 +2096,13 @@ app.delete('/api/bap/auth/account', bapAuth, async (req, res) => {
         const { role, name } = req.bapSession;
         const file = bapRoleKey(role, req.bapSchool);
         const map = (await readData(file)) || {};
-        const acc = map[name];
+        const acc = Object.prototype.hasOwnProperty.call(map, name) ? map[name] : null;
         if (!acc) return res.status(404).json({ error: '계정을 찾을 수 없습니다.' });
         if (!verifyPassword(currentPassword, acc.pwHash, acc.pwSalt)) {
             return res.status(401).json({ error: '비밀번호가 틀립니다.' });
+        }
+        if (role === 'boss' && Object.keys(map).length <= 1) {
+            return res.status(403).json({ error: '학교에 결재자가 한 명뿐이라 탈퇴할 수 없습니다. 결재자를 바꾸려면 백암이 관리자에게 알려 주세요.' });
         }
         delete map[name];
         await writeData(file, map);
@@ -2101,7 +2110,7 @@ app.delete('/api/bap/auth/account', bapAuth, async (req, res) => {
         res.json({ ok: true });
     } catch (e) {
         console.error('[bap delete account]', e);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: '서버 오류가 발생했습니다.' });
     }
 });
 
@@ -2199,7 +2208,7 @@ app.post('/api/esign-public/:token/submit', async (req, res) => {
             await writeData('esign-docs.json', docs);
         });
         res.json({ success: true, message: '제출 완료' });
-    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 // 공개 서명 페이지 HTML 서빙
@@ -2241,7 +2250,7 @@ app.post('/api/tdist-public/:token/submit', async (req, res) => {
             await writeData('tdist-docs.json', docs);
         });
         res.json({ success: true, message: '제출 완료' });
-    } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 // 비밀번호 검증 후 제출 목록 조회
