@@ -6990,7 +6990,9 @@ function safeHttpUrl(u){return (typeof u==='string'&&/^https:\/\//i.test(u))?u:'
 const LOCAL_SESSION_KEYS=['airoom_auth_token','airoom_auth_role','airoom_ws_staffId','airoom_ws_name','airoom_pl_confirmer','airoom_codocs_scope','bannerData'];
 function clearLocalSession(){try{LOCAL_SESSION_KEYS.forEach(k=>localStorage.removeItem(k));localStorage.removeItem(LS_KEY);}catch(e){}}
 // 다시 시도하지 않고 서버 문구를 그대로 돌려주는 호출(비밀번호 확인·삭제처럼 실패 이유를 보여 줘야 할 때)
-async function apiRaw(m,u,b){try{const r=await fetch(u,{method:m,headers:{'Content-Type':'application/json','X-Auth-Token':authToken||''},body:b?JSON.stringify(b):undefined});let d={};try{d=await r.json();}catch(e){}return {ok:r.ok,status:r.status,data:d||{}};}catch(e){return {ok:false,status:0,data:{error:'네트워크 오류로 처리하지 못했습니다.'}};}}
+async function apiRaw(m,u,b){try{const r=await fetch(u,{method:m,headers:{'Content-Type':'application/json','X-Auth-Token':authToken||''},body:b?JSON.stringify(b):undefined});let d={};try{d=await r.json();}catch(e){}if(r.status===401)endSessionOnScreen();return {ok:r.ok,status:r.status,data:d||{}};}catch(e){return {ok:false,status:0,data:{error:'네트워크 오류로 처리하지 못했습니다.'}};}}
+// 세션이 끝났을 때(401) 화면 정리: 열쇠·사본·식별 값을 지우고 로그인 창을 띄운다(감사 R2 #4)
+function endSessionOnScreen(){authToken=null;authRole=null;clearLocalSession();try{const o=document.getElementById('authOverlay');if(o){o.classList.remove('hidden');o.style.display='';}}catch(e){}}
 
 // ===== TAB MANAGEMENT =====
 async function initTabsConfig(){
@@ -7891,8 +7893,9 @@ async function submitCollectionCreate(){
         submissions:[],
         createdAt:Date.now()
     };
+    {const cr=await apiRaw('PATCH','/api/items/collections/'+_enc(col.id),col);
+     if(!cr.ok){showToast(cr.data.error||'저장하지 못했습니다','error');return;}}
     collections.push(col);
-    await patchItem('collections',col.id,col);
     delete col.password;col.hasPassword=true; // 서버가 해시로 저장 — 화면·사본에는 두지 않는다
     saveToLocal();renderCollections();
     closeModal('collectionCreateModal');
@@ -8072,9 +8075,8 @@ async function submitCollectionDelete(){
     const col=collections.find(c=>c.id===colId);
     if(!col){closeModal('collectionDeleteModal');return;}
     // 비밀번호 원문은 화면에 없다 — 서버에서 맞춰 본다(자문 3-2)
-    {const vr=await fetch('/api/doc-password/collections/'+encodeURIComponent(colId),{method:'POST',headers:{'Content-Type':'application/json','X-Auth-Token':authToken||''},body:JSON.stringify({password:pw})}).catch(()=>null);
-     if(!vr||vr.status===403){showToast('비밀번호가 일치하지 않습니다','error');return;}
-     if(!vr.ok){showToast(vr.status===429?'잠시 후 다시 시도해 주세요':'확인 중 오류가 났습니다','error');return;}}
+    {const vr=await apiRaw('POST','/api/doc-password/collections/'+encodeURIComponent(colId),{password:pw});
+     if(!vr.ok){showToast(vr.status===403?'비밀번호가 일치하지 않습니다':vr.status===401?'로그인이 끝났습니다. 다시 로그인해 주세요.':(vr.data.error||'확인하지 못했습니다'),'error');return;}}
     // Firebase Storage에서 파일 삭제
     if(col.submissions){
         const delState={}; // 출입증은 한 번만 받고 안내도 한 번만

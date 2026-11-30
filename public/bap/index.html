@@ -224,7 +224,8 @@
           <input type="password" id="mgr-signup-pw2" placeholder="동일 비밀번호" autocomplete="new-password">
         </div>
         <p id="mgr-signup-err" class="text-xs text-red-500 hidden"></p>
-        <button data-action="mgr-signup" class="w-full bg-[#1c69d4] active:bg-[#1c69d4] text-white font-bold py-3 rounded-none">가입 & 로그인</button>
+        <p class="text-xs text-gray-500">가입을 신청하면 우리 학교 결재자가 승인한 뒤에 로그인할 수 있습니다.</p>
+        <button data-action="mgr-signup" class="w-full bg-[#1c69d4] active:bg-[#1c69d4] text-white font-bold py-3 rounded-none">가입 신청</button>
       </div>
     </div>
   </div>
@@ -480,6 +481,7 @@
         <button data-action="boss-refresh" class="text-xs bg-gray-100 text-gray-700 font-bold px-3 py-1.5 rounded-none">↻ 새로고침</button>
       </div>
       <div id="pending-list" class="space-y-2"></div>
+      <div id="acc-requests" class="mt-6"></div>
     </div>
 
     <!-- 탭: 캘린더 -->
@@ -1282,6 +1284,7 @@ document.body.addEventListener('click', async (e) => {
     if (a === 'mp-change-pw') { await mpChangePassword(); return; }
     if (a === 'mp-delete-account') { await mpDeleteAccount(); return; }
     if (a === 'boss-refresh') { await loadPendingList(); return; }
+    if (a === 'acc-approve' || a === 'acc-reject') { await answerAccountRequest(a === 'acc-approve' ? 'approve' : 'reject', t.dataset.name); return; }
     if (a === 'cal-reload')  { await loadCalendar('cal'); return; }
     if (a === 'cal-prev')    { shiftCalMonth(-1, 'cal'); return; }
     if (a === 'cal-next')    { shiftCalMonth(1, 'cal'); return; }
@@ -1385,6 +1388,11 @@ async function mgrSignup() {
   if (pw !== pw2) return showErr('mgr-signup-err', '비밀번호 확인이 일치하지 않습니다.');
   try {
     const data = await bapApi('POST', '/signup', { role: 'manager', name, password: pw });
+    if (data.pending) {
+      $('mgr-signup-pw').value = ''; $('mgr-signup-pw2').value = '';
+      showErr('mgr-signup-err', '가입 신청을 보냈습니다. 결재자가 승인하면 로그인 탭에서 들어올 수 있습니다.');
+      return;
+    }
     setBapToken(data.token);
     currentUser = { name: data.name, role: 'manager' };
     enterManagerMain();
@@ -1930,7 +1938,32 @@ async function adminShiftMonth(dir) {
 // ═══════════════════════════════════════════════
 // 부장 — 결재 대기 목록
 // ═══════════════════════════════════════════════
+// 담당자 가입 승인(결재자 화면). 승인하기 전에는 그 담당자가 로그인할 수 없다.
+async function loadAccountRequests() {
+  const box = $('acc-requests'); if (!box) return;
+  try {
+    const data = await bapApi('GET', '/requests');
+    const list = data.requests || [];
+    if (list.length === 0) { box.innerHTML = ''; return; }
+    box.innerHTML = '<h2 class="font-bold text-gray-800 mb-2">가입 승인을 기다리는 담당자</h2>' + list.map(r =>
+      `<div class="bg-white border border-gray-300 rounded-none p-3 mb-2 flex items-center justify-between gap-2">
+         <div><b>${esc(r.name)}</b> <span class="text-xs text-gray-500">${esc((r.createdAt || '').slice(0, 10))} 신청</span></div>
+         <div class="flex gap-2">
+           <button data-action="acc-approve" data-name="${esc(r.name)}" class="text-xs bg-[#1c69d4] text-white font-bold px-3 py-1.5 rounded-none">승인</button>
+           <button data-action="acc-reject" data-name="${esc(r.name)}" class="text-xs bg-gray-100 text-gray-700 font-bold px-3 py-1.5 rounded-none">거절</button>
+         </div>
+       </div>`).join('') + '<p class="text-xs text-gray-500">우리 학교 급식 담당자가 맞는지 확인한 뒤 승인해 주세요. 거절하면 신청이 지워집니다.</p>';
+  } catch (e) { box.innerHTML = ''; }
+}
+async function answerAccountRequest(action, name) {
+  if (!name) return;
+  if (action === 'reject' && !confirm(name + ' 님의 가입 신청을 거절할까요?')) return;
+  try { await bapApi('POST', '/requests/' + action, { name }); } catch (e) { alert(e.message); }
+  await loadAccountRequests();
+}
+
 async function loadPendingList() {
+  loadAccountRequests();
   const wrap = $('pending-list');
   wrap.innerHTML = '<div class="text-center text-gray-400 py-6 text-sm">불러오는 중...</div>';
   try {

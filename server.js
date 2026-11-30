@@ -49,6 +49,8 @@ function generateToken() {
 
 // 세션 저장 (메모리 + Redis)
 async function saveSession(token, session) {
+    // 시연본 요청 안에서는 실서비스 세션을 절대 만들지 않는다(감사 R2 #1, 심층 방어)
+    if (isCopyNs()) throw new Error('copy namespace cannot create sessions');
     sessions.set(token, session);
     if (redis) {
         try { await redis.set('session:' + token, JSON.stringify(session), { ex: SESSION_REDIS_TTL }); }
@@ -236,7 +238,7 @@ app.use(jsonExceptZzoom);
 app.use((req, res, next) => req.isCopy ? nsStore.run('copy', next) : next());
 // 카피본 전용: 인증은 항상 통과, 실서비스에 영향이 가는 기능은 막고, AI는 횟수 제한
 // 급식일지(Firestore 직접 사용)·메일(실제 계정)은 카피본에서 제외. 채용은 구글 연동·드라이브 보관·자동 삭제만 막는다.
-const COPY_BLOCKED = [/^\/api\/admin\//, /^\/api\/mail/, /^\/api\/bap/, /^\/api\/vibe(\/|$)/, /^\/api\/posting/,
+const COPY_BLOCKED = [/^\/api\/admin(\/|$)/, /^\/api\/hub(\/|$)/, /^\/api\/mail/, /^\/api\/bap/, /^\/api\/vibe(\/|$)/, /^\/api\/posting/,
     /^\/api\/recruitments\/(google|maintenance)(\/|$)/, /^\/api\/recruitments\/[^/]+\/archive$/,
     /^\/api\/zzoom(\/|$)/, /^\/api\/meal(\/|$)/];
 // 서버 저장소(Redis)를 직접 쓰는 모듈(교구 대여소 사진·잠금 등)에 넘기는 래퍼 — 카피본 요청이면 키에 'copy:'를 붙인다.
@@ -280,7 +282,8 @@ async function copyAiAllowed(ip) {
 app.use(async (req, res, next) => {
     if (!req.isCopy) return next();
     // Express 는 경로 대소문자를 가리지 않으므로 검사도 소문자로 한다(/api/copy/Admin/... 우회 — 감사 R1 #4).
-    const p = req.path.toLowerCase().replace(/\/{2,}/g, '/');
+    // 끝 슬래시도 지운다. /api/copy/auth/login/ 이 실서비스 로그인 처리로 넘어가 진짜 관리자 세션이 나오던 문제(감사 R2 #1).
+    const p = req.path.toLowerCase().replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/';
     if (p === '/api/auth/login') return res.json({ success: true, token: 'copy-demo', role: 'admin', copy: true });
     if (p === '/api/auth/verify') return res.json({ valid: true, role: 'admin', copy: true });
     if (p === '/api/auth/logout') return res.json({ success: true });
@@ -350,6 +353,8 @@ app.get(['/bap2', '/bap2/', '/bap3', '/bap3/'], (req, res) => {
 // ===== 인증 API =====
 // 저장된 해시를 읽거나, 없으면 초기 비밀번호로 해시를 생성해서 저장
 async function getAuthCodes() {
+    // 시연본 공간의 설정에는 관리자 코드가 없어 기본값(admin1234)으로 통과하던 길을 끊는다(감사 R2 #1)
+    if (isCopyNs()) throw new Error('copy namespace has no access codes');
     let settings = {};
     try { settings = (await readData('settings.json')) || {}; } catch (e) {}
     if (!settings || typeof settings !== 'object' || Array.isArray(settings)) settings = {};
@@ -369,6 +374,7 @@ async function getAuthCodes() {
 
 // 로그인 (인증코드 검증 + 브루트포스 방어)
 app.post('/api/auth/login', rateLimit('auth-login', 10, 60000), loginLockGate, async (req, res) => {
+    if (isCopyNs()) return res.json({ success: true, token: 'copy-demo', role: 'admin', copy: true });
     const { code } = req.body;
     if (!code) return res.status(400).json({ error: '인증 코드를 입력해주세요.' });
 
@@ -407,6 +413,7 @@ app.get('/api/auth/verify', async (req, res) => {
 
 // 로그아웃
 app.post('/api/auth/logout', async (req, res) => {
+    if (isCopyNs()) return res.json({ success: true });
     const token = req.headers['x-auth-token'];
     if (token) await deleteSession(token);
     res.json({ success: true });
@@ -614,8 +621,36 @@ async function keepSettingsSecrets(incoming) {
 //       교사 배포(tdist) 제출 자료는 서버만 쓴다(학부모 제출 API) — 목록에는 개수만, 내용은 비밀번호 확인 뒤 /api/tdist-subs 로.
 //       문서 삭제는 DELETE /api/items/<종류>/:id 로만 한다(전체 저장에서 빠진 문서는 지우지 않고 남긴다 — 동시 편집 유실 방지).
 //       비밀번호가 걸린 문서의 비밀번호 바꾸기·삭제는 지금 비밀번호를 알거나 관리자일 때만(감사 R1 #2).
-// keepSubs: 화면이 보낸 submissions 를 무시하고 저장된 값을 지킨다(학부모 제출은 서버 API 만 쓴다). hideSubs: 목록에서 제출 내용을 뺀다.
-const DOC_SECRET_FILES = { 'collections.json': {}, 'esign-docs.json': { keepSubs: true }, 'tdist-docs.json': { keepSubs: true, hideSubs: true } };
+// 문서마다 15분에 10번 틀리면 잠근다. 서버리스 인스턴스끼리 나누도록 Redis 를 쓰고, 없으면 메모리.
+const docPwFails = new Map();
+const docPwLimitKey = req => (isCopyNs() ? 'ip:' + (req.ip || '') : 's:' + req.headers['x-auth-token']);
+async function docPwLocked(kind, id) {
+    const key = nsKey('docpw:' + kind + ':' + id);
+    if (redis) { try { return Number(await redis.get(key) || 0) >= 10; } catch (e) {} }
+    const v = docPwFails.get(key); return !!v && v.until > Date.now() && v.n >= 10;
+}
+async function docPwFailed(kind, id) {
+    const key = nsKey('docpw:' + kind + ':' + id);
+    if (redis) { try { const n = await redis.incr(key); if (n === 1) await redis.expire(key, 900); return; } catch (e) {} }
+    const v = docPwFails.get(key);
+    if (!v || v.until < Date.now()) docPwFails.set(key, { n: 1, until: Date.now() + 900000 }); else v.n++;
+    if (docPwFails.size > 5000) docPwFails.clear();
+}
+app.post('/api/tdist-subs/:docId', requireAuth, rateLimit('tdist-subs', 20, 60000, docPwLimitKey), async (req, res) => {
+    try {
+        const docs = await readData('tdist-docs.json') || [];
+        const doc = docs.find(d => d.id === req.params.docId);
+        if (!doc) return res.status(404).json({ error: '문서를 찾을 수 없습니다.' });
+        if (!(await verifyDocPassword('tdist-docs.json', doc, req.body && req.body.password))) {
+            return res.status(403).json({ error: '비밀번호가 올바르지 않습니다.' });
+        }
+        res.json({ submissions: doc.submissions || [], fields: doc.fields || [], title: doc.title, pdfData: doc.pdfData || null, pdfPages: doc.pdfPages || [] });
+    } catch (e) { const known = e.status && e.status < 500; res.status(known ? e.status : 500).json({ error: known ? e.message : '서버 오류가 발생했습니다.' }); }
+});
+
+// 문서 비밀번호 확인(자료 집계 삭제 등). 비밀번호 원문은 화면에 없으므로 서버에서 맞춰 본다.
+// keepSubs: 화면이 보낸 submissions 를 무시하고 저장된 값을 지킨다(제출은 학부모 공개 API·자료 집계 제출 API 로만 덧붙인다). hideSubs: 목록에서 제출 내용을 뺀다.
+const DOC_SECRET_FILES = { 'collections.json': { keepSubs: true }, 'esign-docs.json': { keepSubs: true }, 'tdist-docs.json': { keepSubs: true, hideSubs: true } };
 const DOC_PW_PREFIX = 'pbkdf2$';
 const DOC_PW_MAX = 200;
 const DOC_HASH_RE = /^pbkdf2\$[0-9a-f]{32}\$[0-9a-f]{128}$/;
@@ -650,18 +685,28 @@ function publicDocs(file, data) {
     if (!DOC_SECRET_FILES[file] || !Array.isArray(data)) return data;
     return data.map(d => publicDoc(file, d));
 }
+// 비밀번호가 걸린 문서에 대고 비밀번호를 맞춰 보는 곳은 모두 이 함수를 거친다.
+// 문서마다 15분에 10번 틀리면 잠그므로, 저장·삭제 경로를 비밀번호 판별에 쓰지 못한다(감사 R2 #2).
+async function verifyDocPassword(file, doc, given) {
+    const kind = file.replace(/\.json$/, '');
+    if (await docPwLocked(kind, doc.id)) throw docError(429, '비밀번호를 여러 번 틀려 잠시 잠겼습니다. 15분 뒤에 다시 해 주세요.');
+    if (checkDocPassword(doc.password, given)) return true;
+    await docPwFailed(kind, doc.id);
+    return false;
+}
 // 화면이 보낸 문서 하나 + 저장된 같은 문서 → 저장할 문서. isAdmin 이면 지금 비밀번호 없이도 바꿀 수 있다.
-function mergeDocSecrets(file, incoming, stored, isAdmin) {
+async function mergeDocSecrets(file, incoming, stored, isAdmin) {
     if (!isPlainObject(incoming)) throw docError(400, '문서 형식이 올바르지 않습니다.');
     const out = { ...incoming };
     const current = out.currentPassword;
     delete out.hasPassword; delete out.submissionCount; delete out.currentPassword;
     if (typeof out.password === 'string' && out.password !== '') {
-        const same = stored && stored.password && checkDocPassword(stored.password, out.password);
-        if (stored && stored.password && !same && !isAdmin && !checkDocPassword(stored.password, current)) {
-            throw docError(403, '비밀번호를 바꾸려면 지금 비밀번호가 필요합니다.');
+        if (stored && stored.password && !isAdmin) {
+            // 비밀번호를 바꾸려면 지금 비밀번호를 같이 보내야 한다. 새 비밀번호 칸만 보내는 요청은 맞든 틀리든 받지 않는다.
+            if (typeof current !== 'string' || !current) throw docError(403, '비밀번호를 바꾸려면 지금 비밀번호가 필요합니다.');
+            if (!(await verifyDocPassword(file, stored, current))) throw docError(403, '지금 비밀번호가 올바르지 않습니다.');
         }
-        out.password = same ? stored.password : hashDocPassword(out.password);
+        out.password = hashDocPassword(out.password);
     }
     else if (stored && stored.password) out.password = stored.password;
     else delete out.password;
@@ -677,7 +722,8 @@ async function mergeDocsSecrets(file, incomingArr, isAdmin) {
     const cur = await readData(file);
     const curArr = Array.isArray(cur) ? cur : [];
     const byId = new Map(curArr.filter(d => d && typeof d.id === 'string').map(d => [d.id, d]));
-    const out = incomingArr.map(d => mergeDocSecrets(file, d, isPlainObject(d) && typeof d.id === 'string' ? byId.get(d.id) : undefined, isAdmin));
+    const out = [];
+    for (const d of incomingArr) out.push(await mergeDocSecrets(file, d, isPlainObject(d) && typeof d.id === 'string' ? byId.get(d.id) : undefined, isAdmin));
     const kept = new Set(out.map(d => d && d.id));
     for (const d of curArr) if (d && d.id && !kept.has(d.id)) out.push(d);
     return out;
@@ -785,9 +831,9 @@ function reorderArrayByIds(arr, ids) {
 }
 
 // PATCH /api/items/:collection/:id — 항목 1개 원자적 upsert
-app.patch('/api/items/:collection/:id', requireAuth, async (req, res) => {
+app.patch('/api/items/:collection/:id', requireAuth, rateLimit('items-patch', 120, 60000, docPwLimitKey), async (req, res) => {
     const { collection, id } = req.params;
-    const file = ARRAY_COLLECTIONS[collection];
+    const file = Object.prototype.hasOwnProperty.call(ARRAY_COLLECTIONS, collection) ? ARRAY_COLLECTIONS[collection] : null;
     if (!file) return res.status(400).json({ error: '알 수 없는 컬렉션' });
     try {
         await withRedisLock('data:' + collection, async () => {
@@ -795,7 +841,7 @@ app.patch('/api/items/:collection/:id', requireAuth, async (req, res) => {
             if (!Array.isArray(arr)) arr = [];
             const idx = arr.findIndex(x => x && x.id === id);
             let incoming = { ...(req.body || {}), id };
-            if (DOC_SECRET_FILES[file]) incoming = mergeDocSecrets(file, incoming, idx === -1 ? null : arr[idx], req.session.role === 'admin');
+            if (DOC_SECRET_FILES[file]) incoming = await mergeDocSecrets(file, incoming, idx === -1 ? null : arr[idx], req.session.role === 'admin');
             if (idx === -1) arr.push(incoming);
             else arr[idx] = { ...arr[idx], ...incoming };
             await writeData(file, arr);
@@ -807,9 +853,9 @@ app.patch('/api/items/:collection/:id', requireAuth, async (req, res) => {
 });
 
 // DELETE /api/items/:collection/:id — 항목 1개 원자적 삭제
-app.delete('/api/items/:collection/:id', requireAuth, async (req, res) => {
+app.delete('/api/items/:collection/:id', requireAuth, rateLimit('items-delete', 120, 60000, docPwLimitKey), async (req, res) => {
     const { collection, id } = req.params;
-    const file = ARRAY_COLLECTIONS[collection];
+    const file = Object.prototype.hasOwnProperty.call(ARRAY_COLLECTIONS, collection) ? ARRAY_COLLECTIONS[collection] : null;
     if (!file) return res.status(400).json({ error: '알 수 없는 컬렉션' });
     try {
         await withRedisLock('data:' + collection, async () => {
@@ -817,7 +863,7 @@ app.delete('/api/items/:collection/:id', requireAuth, async (req, res) => {
             if (!Array.isArray(arr)) return;
             if (DOC_SECRET_FILES[file]) {
                 const doc = arr.find(x => x && x.id === id);
-                if (doc && doc.password && req.session.role !== 'admin' && !checkDocPassword(doc.password, req.body && req.body.password)) {
+                if (doc && doc.password && req.session.role !== 'admin' && !(await verifyDocPassword(file, doc, req.body && req.body.password))) {
                     throw docError(403, '비밀번호가 올바르지 않습니다.');
                 }
             }
@@ -832,7 +878,7 @@ app.delete('/api/items/:collection/:id', requireAuth, async (req, res) => {
 // POST /api/items/:collection/reorder  body: {ids: [...]} — 원자적 순서 변경
 app.post('/api/items/:collection/reorder', requireAuth, async (req, res) => {
     const { collection } = req.params;
-    const file = ARRAY_COLLECTIONS[collection];
+    const file = Object.prototype.hasOwnProperty.call(ARRAY_COLLECTIONS, collection) ? ARRAY_COLLECTIONS[collection] : null;
     if (!file) return res.status(400).json({ error: '알 수 없는 컬렉션' });
     const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids : null;
     if (!ids) return res.status(400).json({ error: 'ids 배열 필요' });
@@ -852,7 +898,7 @@ app.post('/api/items/:collection/reorder', requireAuth, async (req, res) => {
 // 카테고리처럼 사용자가 모달에서 전체 리스트를 한번에 편집하는 경우용.
 app.post('/api/items/:collection/replace', requireAuth, async (req, res) => {
     const { collection } = req.params;
-    const file = ARRAY_COLLECTIONS[collection];
+    const file = Object.prototype.hasOwnProperty.call(ARRAY_COLLECTIONS, collection) ? ARRAY_COLLECTIONS[collection] : null;
     if (!file) return res.status(400).json({ error: '알 수 없는 컬렉션' });
     const arr = req.body;
     if (!Array.isArray(arr)) return res.status(400).json({ error: '배열이 필요합니다' });
@@ -1713,7 +1759,7 @@ app.post('/api/import', requireAdmin, async (req, res) => {
         if (tdistDocs) writes.push(writeData('tdist-docs.json', tdistDocs.map ? tdistDocs.map(d => d && typeof d === 'object' && typeof d.password === 'string' ? { ...d, password: hashDocPassword(d.password) } : d) : tdistDocs));
         await Promise.all(writes);
         res.json({ success: true });
-    } catch (e) { res.status(500).json({ error: e.message }); }
+    } catch (e) { const known = e.status && e.status < 500; res.status(known ? e.status : 500).json({ error: known ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 // ── 바이브코딩 v2 API (preview) — VIBE_V2_API=1 일 때만 /api/vibe/* 활성 ──
@@ -1863,9 +1909,10 @@ function bapRoleKey(role, school) {
     return null;
 }
 
+const bapMemSessions = new Map(); // Redis 없는 로컬 실행 전용
 async function bapSessionGet(token) {
     if (!token) return null;
-    if (!redis) return null;
+    if (!redis) { const v = bapMemSessions.get(token); return v && v.exp > Date.now() ? v.s : null; }
     try {
         const data = await redis.get('bap-session:' + token);
         if (!data) return null;
@@ -1873,12 +1920,12 @@ async function bapSessionGet(token) {
     } catch (e) { return null; }
 }
 async function bapSessionSet(token, payload) {
-    if (!redis) return;
+    if (!redis) { if (!IS_VERCEL) bapMemSessions.set(token, { s: payload, exp: Date.now() + BAP_SESSION_TTL * 1000 }); return; }
     try { await redis.set('bap-session:' + token, JSON.stringify(payload), { ex: BAP_SESSION_TTL }); }
     catch (e) { console.warn('bap-session set 실패:', e.message); }
 }
 async function bapSessionDel(token) {
-    if (!redis) return;
+    if (!redis) { bapMemSessions.delete(token); return; }
     try { await redis.del('bap-session:' + token); } catch (e) {}
 }
 
@@ -1890,6 +1937,10 @@ async function bapAuth(req, res, next) {
     const school = resolveSchool(req);
     const sessSchool = sess.school || 'bap'; // 레거시 세션 호환
     if (sessSchool !== school) return res.status(401).json({ error: '다른 학교의 세션입니다. 다시 로그인하세요.' });
+    if (sess.role === 'manager') {
+        const acc = ((await readData(bapRoleKey('manager', school))) || {})[sess.name];
+        if (!acc || acc.pending) { await bapSessionDel(token); return res.status(401).json({ error: '계정을 쓸 수 없습니다. 다시 로그인하세요.' }); }
+    }
     req.bapSession = sess;
     req.bapToken = token;
     req.bapSchool = school;
@@ -1903,11 +1954,11 @@ app.get('/api/bap/auth/list', async (req, res) => {
     const file = bapRoleKey(role, school);
     if (!file) return res.status(400).json({ error: 'role은 manager 또는 boss' });
     const map = (await readData(file)) || {};
-    res.json({ names: Object.keys(map).sort() });
+    res.json({ names: Object.keys(map).filter(n => !(map[n] && map[n].pending)).sort() });
 });
 
 // 회원가입
-app.post('/api/bap/auth/signup', async (req, res) => {
+app.post('/api/bap/auth/signup', rateLimit('bap-signup', 5, 60000), async (req, res) => {
     try {
         const { role, name, password } = req.body || {};
         const school = resolveSchool(req);
@@ -1916,17 +1967,23 @@ app.post('/api/bap/auth/signup', async (req, res) => {
         if (!bapValidName(name)) return res.status(400).json({ error: '이름은 1~30자' });
         if (!bapValidPw(password)) return res.status(400).json({ error: '비밀번호는 4~128자' });
         const cleanName = name.trim();
+        let conflict = null;
+        await withRedisLock('data:' + file, async () => {
         const map = (await readData(file)) || {};
         // 결재자(boss)는 학교마다 처음 한 명만 스스로 가입한다. 그다음부터는 누구나 결재자 출입증을 받아
         // 결재완료 일지를 지울 수 있게 되므로 막는다(2026-11-30 자문 3-1, Firestore 잠금과 짝).
         if (role === 'boss' && Object.keys(map).length > 0) {
-            return res.status(403).json({ error: '결재자 계정은 학교마다 처음 한 번만 직접 만들 수 있습니다. 결재자를 바꾸거나 더하려면 백암이 관리자에게 알려 주세요.' });
+            conflict = [403, '결재자 계정은 학교마다 처음 한 번만 직접 만들 수 있습니다. 결재자를 바꾸거나 더하려면 백암이 관리자에게 알려 주세요.']; return;
         }
-        if (map[cleanName]) return res.status(409).json({ error: '이미 가입된 이름입니다. 로그인하거나 다른 이름을 사용하세요.' });
+        if (map[cleanName]) { conflict = [409, '이미 가입된 이름입니다. 로그인하거나 다른 이름을 사용하세요.']; return; }
         const { hash, salt } = hashPassword(password);
         const now = new Date().toISOString();
-        map[cleanName] = { pwHash: hash, pwSalt: salt, createdAt: now, updatedAt: now };
+        // 담당자는 결재자가 승인해야 쓸 수 있다. 주소만 알면 누구나 가입해 일지를 보던 길을 막는다(감사 R2 #3).
+        map[cleanName] = { pwHash: hash, pwSalt: salt, createdAt: now, updatedAt: now, ...(role === 'manager' ? { pending: true } : {}) };
         await writeData(file, map);
+        });
+        if (conflict) return res.status(conflict[0]).json({ error: conflict[1] });
+        if (role === 'manager') return res.json({ pending: true, name: cleanName, role, school });
         const token = generateToken();
         await bapSessionSet(token, { role, school, name: cleanName, createdAt: Date.now() });
         res.json({ token, name: cleanName, role, school });
@@ -1950,6 +2007,7 @@ app.post('/api/bap/auth/login', loginLockGate, async (req, res) => {
         if (!acc) return res.status(404).json({ error: '가입되지 않은 이름입니다.' });
         if (!verifyPassword(password, acc.pwHash, acc.pwSalt)) return loginFailed(req, res, '비밀번호가 틀립니다.');
         await loginSucceeded(req);
+        if (acc.pending) return res.status(403).json({ error: '아직 결재자 승인을 기다리고 있습니다. 승인되면 로그인할 수 있습니다.', pending: true });
         const token = generateToken();
         await bapSessionSet(token, { role, school, name: cleanName, createdAt: Date.now() });
         res.json({ token, name: cleanName, role, school });
@@ -1993,6 +2051,29 @@ app.post('/api/bap/auth/change-password', bapAuth, async (req, res) => {
         console.error('[bap change-password]', e);
         res.status(500).json({ error: e.message });
     }
+});
+
+// 결재자 전용: 담당자 가입 승인
+function bapBossOnly(req, res, next) { if (req.bapSession.role !== 'boss') return res.status(403).json({ error: '결재자만 할 수 있습니다.' }); next(); }
+app.get('/api/bap/auth/requests', bapAuth, bapBossOnly, async (req, res) => {
+    const map = (await readData(bapRoleKey('manager', req.bapSchool))) || {};
+    res.json({ requests: Object.keys(map).filter(n => map[n] && map[n].pending).map(n => ({ name: n, createdAt: map[n].createdAt })) });
+});
+app.post('/api/bap/auth/requests/:action', bapAuth, bapBossOnly, async (req, res) => {
+    const action = req.params.action, name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    if (!['approve', 'reject'].includes(action) || !name) return res.status(400).json({ error: '요청 형식이 올바르지 않습니다.' });
+    const file = bapRoleKey('manager', req.bapSchool);
+    let found = false;
+    await withRedisLock('data:' + file, async () => {
+        const map = (await readData(file)) || {};
+        if (!Object.prototype.hasOwnProperty.call(map, name) || !map[name].pending) return;
+        found = true;
+        if (action === 'approve') { delete map[name].pending; map[name].approvedBy = req.bapSession.name; map[name].approvedAt = new Date().toISOString(); }
+        else delete map[name];
+        await writeData(file, map);
+    });
+    if (!found) return res.status(404).json({ error: '승인 대기 중인 이름이 아닙니다.' });
+    res.json({ ok: true });
 });
 
 // 로그아웃
@@ -2164,48 +2245,17 @@ app.post('/api/tdist-public/:token/submit', async (req, res) => {
 });
 
 // 비밀번호 검증 후 제출 목록 조회
-// 문서마다 15분에 10번 틀리면 잠근다. 서버리스 인스턴스끼리 나누도록 Redis 를 쓰고, 없으면 메모리.
-const docPwFails = new Map();
-const docPwLimitKey = req => (isCopyNs() ? 'ip:' + (req.ip || '') : 's:' + req.headers['x-auth-token']);
-async function docPwLocked(kind, id) {
-    const key = nsKey('docpw:' + kind + ':' + id);
-    if (redis) { try { return Number(await redis.get(key) || 0) >= 10; } catch (e) {} }
-    const v = docPwFails.get(key); return !!v && v.until > Date.now() && v.n >= 10;
-}
-async function docPwFailed(kind, id) {
-    const key = nsKey('docpw:' + kind + ':' + id);
-    if (redis) { try { const n = await redis.incr(key); if (n === 1) await redis.expire(key, 900); return; } catch (e) {} }
-    const v = docPwFails.get(key);
-    if (!v || v.until < Date.now()) docPwFails.set(key, { n: 1, until: Date.now() + 900000 }); else v.n++;
-    if (docPwFails.size > 5000) docPwFails.clear();
-}
-app.post('/api/tdist-subs/:docId', requireAuth, rateLimit('tdist-subs', 20, 60000, docPwLimitKey), async (req, res) => {
-    try {
-        const docs = await readData('tdist-docs.json') || [];
-        const doc = docs.find(d => d.id === req.params.docId);
-        if (!doc) return res.status(404).json({ error: '문서를 찾을 수 없습니다.' });
-        if (await docPwLocked('tdist-docs', doc.id)) return res.status(429).json({ error: '비밀번호를 여러 번 틀려 잠시 잠겼습니다. 15분 뒤에 다시 해 주세요.' });
-        if (!checkDocPassword(doc.password, req.body && req.body.password)) {
-            await docPwFailed('tdist-docs', doc.id);
-            return res.status(403).json({ error: '비밀번호가 올바르지 않습니다.' });
-        }
-        res.json({ submissions: doc.submissions || [], fields: doc.fields || [], title: doc.title, pdfData: doc.pdfData || null, pdfPages: doc.pdfPages || [] });
-    } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// 문서 비밀번호 확인(자료 집계 삭제 등). 비밀번호 원문은 화면에 없으므로 서버에서 맞춰 본다.
 const DOC_VERIFY_FILES = { 'collections': 'collections.json', 'esign-docs': 'esign-docs.json', 'tdist-docs': 'tdist-docs.json' };
 app.post('/api/doc-password/:kind/:id', requireAuth, rateLimit('doc-password', 20, 60000, docPwLimitKey), async (req, res) => {
-    const file = DOC_VERIFY_FILES[req.params.kind];
+    const file = Object.prototype.hasOwnProperty.call(DOC_VERIFY_FILES, req.params.kind) ? DOC_VERIFY_FILES[req.params.kind] : null;
     if (!file) return res.status(400).json({ error: '알 수 없는 종류' });
     try {
         const docs = (await readData(file)) || [];
         const doc = Array.isArray(docs) ? docs.find(d => d && typeof d.id === 'string' && d.id === req.params.id) : null;
         if (!doc) return res.status(404).json({ error: '문서를 찾을 수 없습니다.' });
-        if (await docPwLocked(req.params.kind, doc.id)) return res.status(429).json({ ok: false, error: '비밀번호를 여러 번 틀려 잠시 잠겼습니다. 15분 뒤에 다시 해 주세요.' });
-        if (!checkDocPassword(doc.password, req.body && req.body.password)) { await docPwFailed(req.params.kind, doc.id); return res.status(403).json({ ok: false, error: '비밀번호가 올바르지 않습니다.' }); }
+        if (!(await verifyDocPassword(file, doc, req.body && req.body.password))) return res.status(403).json({ ok: false, error: '비밀번호가 올바르지 않습니다.' });
         res.json({ ok: true });
-    } catch (e) { res.status(500).json({ error: '서버 오류가 발생했습니다.' }); }
+    } catch (e) { const known = e.status && e.status < 500; res.status(known ? e.status : 500).json({ ok: false, error: known ? e.message : '서버 오류가 발생했습니다.' }); }
 });
 
 // 교사 배포 공개 페이지 HTML 서빙
