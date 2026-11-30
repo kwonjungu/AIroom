@@ -908,7 +908,7 @@ const HELP_SLIDES = [
     badge: { cls: 'bg-gray-50 text-gray-800', num: 1 },
     icon: '🍚',
     title: '월별 식단 입력하기',
-    sub: '담당자 로그인 필요 · 한 달에 한 번',
+    sub: '담당자나 결재자 로그인 필요 · 한 달에 한 번',
     body: `
       <p class="text-gray-700 leading-relaxed mb-3"><b>백암초등학교 본교</b>에서 받은 <b>한글(HWPX) 또는 PDF 식단표지</b>를 업로드하면 AI가 날짜별 점심 메뉴를 자동으로 추출해 저장합니다.</p>
       <ul class="text-sm text-gray-600 space-y-1.5 pl-1 mb-3">
@@ -1336,6 +1336,7 @@ function setMgrTab(which) {
   $('mgr-tab-signup').classList.toggle('hidden', which !== 'signup');
   $('mgr-login-err').classList.add('hidden');
   $('mgr-signup-err').classList.add('hidden');
+  $('mgr-signup-ok').classList.add('hidden');
 }
 
 async function refreshMgrLoginNames() {
@@ -1361,6 +1362,7 @@ async function initManagerLogin() {
   $('mgr-signup-pw2').value = '';
   $('mgr-login-err').classList.add('hidden');
   $('mgr-signup-err').classList.add('hidden');
+  $('mgr-signup-ok').classList.add('hidden');
   setMgrTab('login');
   await refreshMgrLoginNames();
 }
