@@ -598,11 +598,68 @@ async function keepSettingsSecrets(incoming) {
     return body;
 }
 
+// ===== 자료 집계·교사 배포·전자서명 문서의 비밀번호와 제출 자료 (2026-11-30 자문 3-2·3-3) =====
+// 예전: 문서 목록을 불러오면 비밀번호 원문이 모든 교직원 화면에 내려가고 확인도 화면에서 했다.
+// 지금: 비밀번호는 저장할 때 해시('pbkdf2$salt$hash')로 바꾸고, 목록에는 hasPassword 만 내려 준다.
+//       화면이 비밀번호를 안 보내거나 빈 값이면 저장된 값을 그대로 둔다(수정 창에서 「바꿀 때만 입력」).
+//       교사 배포(tdist) 제출 자료는 서버만 쓴다(학부모 제출 API) — 목록에는 개수만, 내용은 비밀번호 확인 뒤 /api/tdist-subs 로.
+const DOC_SECRET_FILES = { 'collections.json': {}, 'esign-docs.json': {}, 'tdist-docs.json': { serverSubs: true } };
+const DOC_PW_PREFIX = 'pbkdf2$';
+function hashDocPassword(pw) {
+    if (typeof pw !== 'string' || pw === '' || pw.startsWith(DOC_PW_PREFIX)) return pw;
+    const h = hashPassword(pw);
+    return DOC_PW_PREFIX + h.salt + '$' + h.hash;
+}
+function checkDocPassword(stored, given) {
+    if (!stored) return true; // 비밀번호를 정하지 않은 옛 문서
+    if (typeof given !== 'string' || !given) return false;
+    if (typeof stored === 'string' && stored.startsWith(DOC_PW_PREFIX)) {
+        const [salt, hash] = stored.slice(DOC_PW_PREFIX.length).split('$');
+        try { return verifyPassword(given, hash, salt); } catch (e) { return false; }
+    }
+    const a = Buffer.from(String(stored)), b = Buffer.from(given);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function publicDoc(file, doc) {
+    if (!doc || typeof doc !== 'object') return doc;
+    const { password, ...rest } = doc;
+    rest.hasPassword = !!password;
+    if (DOC_SECRET_FILES[file].serverSubs) {
+        rest.submissionCount = Array.isArray(doc.submissions) ? doc.submissions.length : 0;
+        delete rest.submissions;
+    }
+    return rest;
+}
+function publicDocs(file, data) {
+    if (!DOC_SECRET_FILES[file] || !Array.isArray(data)) return data;
+    return data.map(d => publicDoc(file, d));
+}
+// 화면이 보낸 문서 하나 + 저장된 같은 문서 → 저장할 문서
+function mergeDocSecrets(file, incoming, stored) {
+    if (!incoming || typeof incoming !== 'object') return incoming;
+    const out = { ...incoming };
+    delete out.hasPassword; delete out.submissionCount;
+    if (typeof out.password === 'string' && out.password !== '') out.password = hashDocPassword(out.password);
+    else if (stored && stored.password) out.password = stored.password;
+    else delete out.password;
+    if (DOC_SECRET_FILES[file].serverSubs) {
+        out.submissions = stored && Array.isArray(stored.submissions) ? stored.submissions : [];
+    }
+    return out;
+}
+async function mergeDocsSecrets(file, incomingArr) {
+    if (!DOC_SECRET_FILES[file] || !Array.isArray(incomingArr)) return incomingArr;
+    const cur = (await readData(file)) || [];
+    const byId = new Map((Array.isArray(cur) ? cur : []).filter(d => d && d.id).map(d => [d.id, d]));
+    return incomingArr.map(d => mergeDocSecrets(file, d, d && byId.get(d.id)));
+}
+
 DATA_ROUTES.forEach(({ path: p, file, fallback, auth }) => {
     app.get(`/api/${p}`, auth || requireAuth, async (req, res) => {
         try {
             let data = await readData(file);
             if (file === 'settings.json') data = stripSettingsSecrets(data);
+            data = publicDocs(file, data);
             res.json(data !== null && data !== undefined ? data : fallback);
         }
         catch (e) {
@@ -614,7 +671,7 @@ DATA_ROUTES.forEach(({ path: p, file, fallback, auth }) => {
     app.post(`/api/${p}`, requireAuth, async (req, res) => {
         try {
             await withRedisLock('data:' + p, async () => {
-                const body = file === 'settings.json' ? await keepSettingsSecrets(req.body) : req.body;
+                const body = file === 'settings.json' ? await keepSettingsSecrets(req.body) : await mergeDocsSecrets(file, req.body);
                 await writeData(file, body);
             });
             res.json({ success: true });
@@ -705,8 +762,9 @@ app.patch('/api/items/:collection/:id', requireAuth, async (req, res) => {
         await withRedisLock('data:' + collection, async () => {
             let arr = (await readData(file)) || [];
             if (!Array.isArray(arr)) arr = [];
-            const incoming = { ...(req.body || {}), id };
             const idx = arr.findIndex(x => x && x.id === id);
+            let incoming = { ...(req.body || {}), id };
+            if (DOC_SECRET_FILES[file]) incoming = mergeDocSecrets(file, incoming, idx === -1 ? null : arr[idx]);
             if (idx === -1) arr.push(incoming);
             else arr[idx] = { ...arr[idx], ...incoming };
             await writeData(file, arr);
@@ -763,7 +821,7 @@ app.post('/api/items/:collection/replace', requireAuth, async (req, res) => {
     if (!Array.isArray(arr)) return res.status(400).json({ error: '배열이 필요합니다' });
     try {
         await withRedisLock('data:' + collection, async () => {
-            await writeData(file, arr);
+            await writeData(file, await mergeDocsSecrets(file, arr));
         });
         res.json({ success: true });
     } catch (e) {
@@ -1613,9 +1671,9 @@ app.post('/api/import', requireAdmin, async (req, res) => {
         if (tabs) writes.push(writeData('tabs.json', tabs));
         if (settings) writes.push(keepSettingsSecrets(settings).then(s => writeData('settings.json', s)));
         if (news) writes.push(writeData('news.json', news));
-        if (collections) writes.push(writeData('collections.json', collections));
-        if (esignDocs) writes.push(writeData('esign-docs.json', esignDocs));
-        if (tdistDocs) writes.push(writeData('tdist-docs.json', tdistDocs));
+        if (collections) writes.push(writeData('collections.json', collections.map ? collections.map(d => d && typeof d === 'object' && typeof d.password === 'string' ? { ...d, password: hashDocPassword(d.password) } : d) : collections));
+        if (esignDocs) writes.push(writeData('esign-docs.json', esignDocs.map ? esignDocs.map(d => d && typeof d === 'object' && typeof d.password === 'string' ? { ...d, password: hashDocPassword(d.password) } : d) : esignDocs));
+        if (tdistDocs) writes.push(writeData('tdist-docs.json', tdistDocs.map ? tdistDocs.map(d => d && typeof d === 'object' && typeof d.password === 'string' ? { ...d, password: hashDocPassword(d.password) } : d) : tdistDocs));
         await Promise.all(writes);
         res.json({ success: true });
     } catch (e) { res.status(500).json({ error: e.message }); }
@@ -2033,16 +2091,30 @@ app.post('/api/tdist-public/:token/submit', async (req, res) => {
 });
 
 // 비밀번호 검증 후 제출 목록 조회
-app.post('/api/tdist-subs/:docId', async (req, res) => {
+app.post('/api/tdist-subs/:docId', rateLimit('tdist-subs', 20, 60000, req => 's:' + req.headers['x-auth-token']), requireAuth, async (req, res) => {
     try {
         const docs = await readData('tdist-docs.json') || [];
         const doc = docs.find(d => d.id === req.params.docId);
         if (!doc) return res.status(404).json({ error: '문서를 찾을 수 없습니다.' });
-        if (doc.password && doc.password !== req.body.password) {
+        if (!checkDocPassword(doc.password, req.body && req.body.password)) {
             return res.status(403).json({ error: '비밀번호가 올바르지 않습니다.' });
         }
         res.json({ submissions: doc.submissions || [], fields: doc.fields || [], title: doc.title, pdfData: doc.pdfData || null, pdfPages: doc.pdfPages || [] });
     } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// 문서 비밀번호 확인(자료 집계 삭제 등). 비밀번호 원문은 화면에 없으므로 서버에서 맞춰 본다.
+const DOC_VERIFY_FILES = { 'collections': 'collections.json', 'esign-docs': 'esign-docs.json', 'tdist-docs': 'tdist-docs.json' };
+app.post('/api/doc-password/:kind/:id', rateLimit('doc-password', 20, 60000, req => 's:' + req.headers['x-auth-token']), requireAuth, async (req, res) => {
+    const file = DOC_VERIFY_FILES[req.params.kind];
+    if (!file) return res.status(400).json({ error: '알 수 없는 종류' });
+    try {
+        const docs = (await readData(file)) || [];
+        const doc = Array.isArray(docs) ? docs.find(d => d && d.id === req.params.id) : null;
+        if (!doc) return res.status(404).json({ error: '문서를 찾을 수 없습니다.' });
+        if (!checkDocPassword(doc.password, req.body && req.body.password)) return res.status(403).json({ ok: false, error: '비밀번호가 올바르지 않습니다.' });
+        res.json({ ok: true });
+    } catch (e) { res.status(500).json({ error: '서버 오류가 발생했습니다.' }); }
 });
 
 // 교사 배포 공개 페이지 HTML 서빙

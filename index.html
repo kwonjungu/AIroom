@@ -2500,7 +2500,7 @@ async function api(m,u,b){
             // 세션 만료 → 로그인 화면으로
             authToken=null;authRole=null;
             localStorage.removeItem('airoom_auth_token');
-            localStorage.removeItem('airoom_auth_role');
+            localStorage.removeItem('airoom_auth_role');try{localStorage.removeItem(LS_KEY);}catch(e){} /* 공용 PC: 로그아웃·세션 만료 때 자료 사본도 지움(자문 4) */
             document.getElementById('authOverlay').classList.remove('hidden');
             return null;
         }
@@ -2603,7 +2603,7 @@ async function checkAuth(){
         if(!data.valid){
             authToken=null;authRole=null;
             localStorage.removeItem('airoom_auth_token');
-            localStorage.removeItem('airoom_auth_role');
+            localStorage.removeItem('airoom_auth_role');try{localStorage.removeItem(LS_KEY);}catch(e){} /* 공용 PC: 로그아웃·세션 만료 때 자료 사본도 지움(자문 4) */
             document.getElementById('authOverlay').classList.remove('hidden');
             return false;
         }
@@ -2624,7 +2624,7 @@ function logout(){
     authToken=null;authRole=null;
     try{if(window.firebase&&firebase.auth)firebase.auth().signOut();}catch(e){} // 창고 출입증도 같이 끝낸다(지적12)
     localStorage.removeItem('airoom_auth_token');
-    localStorage.removeItem('airoom_auth_role');
+    localStorage.removeItem('airoom_auth_role');try{localStorage.removeItem(LS_KEY);}catch(e){} /* 공용 PC: 로그아웃·세션 만료 때 자료 사본도 지움(자문 4) */
     location.reload();
 }
 
@@ -7881,6 +7881,7 @@ async function submitCollectionCreate(){
     };
     collections.push(col);
     await patchItem('collections',col.id,col);
+    delete col.password;col.hasPassword=true; // 서버가 해시로 저장 — 화면·사본에는 두지 않는다
     saveToLocal();renderCollections();
     closeModal('collectionCreateModal');
     showToast('자료 집계가 게시되었습니다','success');
@@ -8058,7 +8059,10 @@ async function submitCollectionDelete(){
     const pw=document.getElementById('colDeletePassword').value.trim();
     const col=collections.find(c=>c.id===colId);
     if(!col){closeModal('collectionDeleteModal');return;}
-    if(pw!==col.password){showToast('비밀번호가 일치하지 않습니다','error');return;}
+    // 비밀번호 원문은 화면에 없다 — 서버에서 맞춰 본다(자문 3-2)
+    {const vr=await fetch('/api/doc-password/collections/'+encodeURIComponent(colId),{method:'POST',headers:{'Content-Type':'application/json','X-Auth-Token':authToken||''},body:JSON.stringify({password:pw})}).catch(()=>null);
+     if(!vr||vr.status===403){showToast('비밀번호가 일치하지 않습니다','error');return;}
+     if(!vr.ok){showToast(vr.status===429?'잠시 후 다시 시도해 주세요':'확인 중 오류가 났습니다','error');return;}}
     // Firebase Storage에서 파일 삭제
     if(col.submissions){
         const delState={}; // 출입증은 한 번만 받고 안내도 한 번만

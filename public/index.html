@@ -2632,7 +2632,7 @@ async function api(m,u,b,_retry=0){
             // 세션 만료 → 로그인 화면으로
             authToken=null;authRole=null;
             localStorage.removeItem('airoom_auth_token');
-            localStorage.removeItem('airoom_auth_role');
+            localStorage.removeItem('airoom_auth_role');try{localStorage.removeItem(LS_KEY);}catch(e){} /* 공용 PC: 로그아웃·세션 만료 때 자료 사본도 지움(자문 4) */
             document.getElementById('authOverlay').classList.remove('hidden');
             document.getElementById('authOverlay').style.display='';
             return _API_FAIL;
@@ -2703,7 +2703,7 @@ async function checkAuth(){
         if(!data.valid){
             authToken=null;authRole=null;
             localStorage.removeItem('airoom_auth_token');
-            localStorage.removeItem('airoom_auth_role');
+            localStorage.removeItem('airoom_auth_role');try{localStorage.removeItem(LS_KEY);}catch(e){} /* 공용 PC: 로그아웃·세션 만료 때 자료 사본도 지움(자문 4) */
             document.getElementById('authOverlay').classList.remove('hidden');
             return false;
         }
@@ -2723,7 +2723,7 @@ function logout(){
     authToken=null;authRole=null;
     try{if(window.firebase&&firebase.auth)firebase.auth().signOut();}catch(e){} // 창고 출입증도 같이 끝낸다(지적12)
     localStorage.removeItem('airoom_auth_token');
-    localStorage.removeItem('airoom_auth_role');
+    localStorage.removeItem('airoom_auth_role');try{localStorage.removeItem(LS_KEY);}catch(e){} /* 공용 PC: 로그아웃·세션 만료 때 자료 사본도 지움(자문 4) */
     location.reload();
 }
 
@@ -7702,6 +7702,7 @@ async function submitCollectionCreate(){
     };
     collections.push(col);
     await api('POST','/api/collections',collections);
+    delete col.password;col.hasPassword=true; // 서버가 해시로 저장 — 화면·사본에는 두지 않는다
     saveToLocal();renderCollections();
     closeModal('collectionCreateModal');
     showToast('자료 집계가 게시되었습니다','success');
@@ -7877,7 +7878,10 @@ async function submitCollectionDelete(){
     const pw=document.getElementById('colDeletePassword').value.trim();
     const col=collections.find(c=>c.id===colId);
     if(!col){closeModal('collectionDeleteModal');return;}
-    if(pw!==col.password){showToast('비밀번호가 일치하지 않습니다','error');return;}
+    // 비밀번호 원문은 화면에 없다 — 서버에서 맞춰 본다(자문 3-2)
+    {const vr=await fetch('/api/doc-password/collections/'+encodeURIComponent(colId),{method:'POST',headers:{'Content-Type':'application/json','X-Auth-Token':authToken||''},body:JSON.stringify({password:pw})}).catch(()=>null);
+     if(!vr||vr.status===403){showToast('비밀번호가 일치하지 않습니다','error');return;}
+     if(!vr.ok){showToast(vr.status===429?'잠시 후 다시 시도해 주세요':'확인 중 오류가 났습니다','error');return;}}
     // Firebase Storage에서 파일 삭제
     if(col.submissions){
         const delState={}; // 출입증은 한 번만 받고 안내도 한 번만
@@ -12207,7 +12211,7 @@ function openTdistEdit(id){
     document.getElementById('tdistTitle').value=doc.title;
     document.getElementById('tdistManager').value=doc.manager;
     document.getElementById('tdistDeadline').value=doc.deadline||'';
-    document.getElementById('tdistPassword').value=doc.password||'';
+    document.getElementById('tdistPassword').value='';document.getElementById('tdistPassword').placeholder=doc.hasPassword?'바꿀 때만 입력(비워 두면 그대로)':'';
     document.getElementById('tdistDesc').value=doc.description||'';
     document.getElementById('tdistModalTitle').textContent='✏️ 문서 수정';
     tdistPdfData=doc.pdfData||null;
@@ -12562,7 +12566,8 @@ async function submitTdistCreate(){
     const password=document.getElementById('tdistPassword').value.trim();
     if(!title){showToast('문서 제목을 입력하세요','error');return;}
     if(!manager){showToast('담당자를 입력하세요','error');return;}
-    if(!password){showToast('비밀번호를 설정하세요','error');return;}
+    const tdistEditing=document.getElementById('tdistEditId').value;
+    if(!password&&!(tdistEditing&&(tdistDocs.find(d=>d.id===tdistEditing)||{}).hasPassword)){showToast('비밀번호를 설정하세요','error');return;}
     if(!tdistPdfData){showToast('PDF를 업로드하세요','error');return;}
     if(tdistFields.length===0){showToast('필드를 하나 이상 추가하세요','error');return;}
 
@@ -12571,7 +12576,7 @@ async function submitTdistCreate(){
 
     if(editId){
         const doc=tdistDocs.find(d=>d.id===editId);if(!doc)return;
-        doc.title=title;doc.manager=manager;doc.password=password;
+        doc.title=title;doc.manager=manager;if(password)doc.password=password;
         doc.deadline=document.getElementById('tdistDeadline').value;
         doc.description=document.getElementById('tdistDesc').value.trim();
         doc.pdfData=tdistPdfData;
@@ -12596,6 +12601,7 @@ async function submitTdistCreate(){
         tdistDocs.push(doc);
     }
     await api('POST','/api/tdist-docs',tdistDocs);
+    tdistDocs.forEach(d=>{if(d.password){delete d.password;d.hasPassword=true;}}); // 서버가 해시로 저장
     saveToLocal();renderTdistList();
     closeModal('tdistCreateModal');
     showToast(editId?'문서가 수정되었습니다':'문서가 생성되었습니다! 링크를 복사해 배포하세요.','success');
@@ -12610,7 +12616,7 @@ function renderTdistList(){
     let html='';
     const sorted=[...tdistDocs].sort((a,b)=>b.createdAt-a.createdAt);
     sorted.forEach(doc=>{
-        const subCount=doc.submissions?doc.submissions.length:0;
+        const subCount=typeof doc.submissionCount==='number'?doc.submissionCount:(doc.submissions?doc.submissions.length:0);
         const isExpired=doc.deadline&&new Date(doc.deadline+'T23:59:59')<new Date();
         const isClosed=doc.status==='closed';
         const statusBadge=isClosed?'<span style="background:#ffcdd2;color:#c62828;padding:2px 8px;border-radius:8px;font-size:11px;">마감</span>'
@@ -12682,7 +12688,7 @@ async function tdistVerifyPw(){
     try{
         const res=await fetch('/api/tdist-subs/'+docId,{
             method:'POST',
-            headers:{'Content-Type':'application/json'},
+            headers:{'Content-Type':'application/json','X-Auth-Token':authToken||''},
             body:JSON.stringify({password:pw})
         });
         if(res.status===403){
