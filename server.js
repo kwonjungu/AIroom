@@ -583,10 +583,26 @@ const DATA_ROUTES = [
     { path: 'vibe-progress', file: 'vibe-progress.json', fallback: [], auth: requireAuthOrVibe }
 ];
 
+// settings.json 의 auth(접속·관리자 코드 해시)는 화면에 내려보내지도, 화면이 보낸 값으로 바꾸지도 않는다.
+// 일반 접속 코드로 들어온 사람이 관리자 해시를 읽거나 자기 해시로 덮어써 관리자(+ /hub 관리자)가 되던 문제(2026-11-30 자문).
+// 코드 변경은 /api/admin/change-codes 만 한다.
+function stripSettingsSecrets(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+    const { auth, ...rest } = data;
+    return rest;
+}
+async function keepSettingsSecrets(incoming) {
+    const body = stripSettingsSecrets(incoming) || {};
+    const cur = (await readData('settings.json')) || {};
+    if (cur.auth) body.auth = cur.auth;
+    return body;
+}
+
 DATA_ROUTES.forEach(({ path: p, file, fallback, auth }) => {
     app.get(`/api/${p}`, auth || requireAuth, async (req, res) => {
         try {
-            const data = await readData(file);
+            let data = await readData(file);
+            if (file === 'settings.json') data = stripSettingsSecrets(data);
             res.json(data !== null && data !== undefined ? data : fallback);
         }
         catch (e) {
@@ -598,7 +614,8 @@ DATA_ROUTES.forEach(({ path: p, file, fallback, auth }) => {
     app.post(`/api/${p}`, requireAuth, async (req, res) => {
         try {
             await withRedisLock('data:' + p, async () => {
-                await writeData(file, req.body);
+                const body = file === 'settings.json' ? await keepSettingsSecrets(req.body) : req.body;
+                await writeData(file, body);
             });
             res.json({ success: true });
         }
@@ -1594,7 +1611,7 @@ app.post('/api/import', requireAdmin, async (req, res) => {
         if (trainingRecords) writes.push(writeData('training-records.json', trainingRecords));
         if (schedules) writes.push(writeData('schedules.json', schedules));
         if (tabs) writes.push(writeData('tabs.json', tabs));
-        if (settings) writes.push(writeData('settings.json', settings));
+        if (settings) writes.push(keepSettingsSecrets(settings).then(s => writeData('settings.json', s)));
         if (news) writes.push(writeData('news.json', news));
         if (collections) writes.push(writeData('collections.json', collections));
         if (esignDocs) writes.push(writeData('esign-docs.json', esignDocs));
