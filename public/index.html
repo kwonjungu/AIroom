@@ -1770,7 +1770,7 @@
         <div id="wsIdentityBar" style="display:none;padding:16px;background:#fff9db;border-radius:10px;margin-bottom:12px;">
             <div style="font-size:14px;font-weight:600;margin-bottom:8px;">먼저 본인 이름을 입력해주세요</div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                <input type="text" id="wsNameInput" placeholder="예: 권준구" list="wsStaffList"
+                <input type="text" id="wsNameInput" placeholder="예: 홍길동" list="wsStaffList"
                     style="flex:1;min-width:200px;padding:10px;border:2px solid var(--border);border-radius:8px;font-size:14px;">
                 <datalist id="wsStaffList"></datalist>
                 <button class="btn btn-primary" onclick="wsSaveIdentity()" style="padding:10px 16px;">확인</button>
@@ -1858,7 +1858,7 @@
         <div id="plIdentityBar" style="display:none;padding:14px;background:#fff9db;border-radius:10px;margin-bottom:14px;">
             <div style="font-size:14px;font-weight:600;margin-bottom:8px;">먼저 본인 이름을 입력해주세요</div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                <input type="text" id="plNameInput" placeholder="예: 권준구" list="plStaffDatalist"
+                <input type="text" id="plNameInput" placeholder="예: 홍길동" list="plStaffDatalist"
                     style="flex:1;min-width:200px;padding:10px;border:2px solid var(--border);border-radius:8px;font-size:14px;">
                 <datalist id="plStaffDatalist"></datalist>
                 <button class="btn btn-primary" onclick="plSaveIdentity()" style="padding:10px 16px;">확인</button>
@@ -1900,7 +1900,7 @@
             <div class="form-group"><label>순찰 확인 사항 (한 줄에 하나)</label><textarea id="plSetItems" rows="7" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;resize:vertical;font-size:13px;"></textarea></div>
             <div class="form-group"><label>안내 문구</label><input type="text" id="plSetNotice"></div>
             <div class="form-group"><label>순찰자 순번 (쉼표 구분 — 순서대로 순찰일에 자동 배정)</label>
-                <textarea id="plSetRotation" rows="2" placeholder="예: 황혜원, 설미선, 황의순, 이선미" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;resize:vertical;font-size:13px;"></textarea>
+                <textarea id="plSetRotation" rows="2" placeholder="예: 김교사, 이교사, 박교사" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;resize:vertical;font-size:13px;"></textarea>
                 <div style="font-size:11px;color:var(--text-light);margin-top:4px;">세팅 후 목록에서 날짜별 순찰자를 개별 변경할 수 있습니다.</div>
             </div>
             <div id="plSetWarn" style="display:none;background:#fff3f3;border:1px solid #ffc9c9;color:#c92a2a;border-radius:8px;padding:10px;font-size:13px;font-weight:600;margin-bottom:10px;">⚠️ 다시 세팅하면 기존 순찰 기록(체크·서명)이 모두 삭제됩니다!</div>
@@ -1914,7 +1914,7 @@
         <div class="modal-body">
             <div id="plSignDesc" style="font-size:13px;color:var(--text-light);margin-bottom:10px;"></div>
             <div id="plSignNameWrap" class="form-group" style="display:none;"><label>확인자 (직위+성명)</label>
-                <input type="text" id="plSignName" placeholder="예: 교감 조성균">
+                <input type="text" id="plSignName" placeholder="예: 교감 홍길동">
                 <div id="plSignNameChips" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;"></div>
             </div>
             <div style="border:2px dashed var(--border);border-radius:10px;background:#fff;position:relative;">
@@ -1937,7 +1937,7 @@
         <div id="clIdentityBar" style="display:none;padding:14px;background:#fff9db;border-radius:10px;margin-bottom:14px;">
             <div style="font-size:14px;font-weight:600;margin-bottom:8px;">먼저 본인 이름을 입력해주세요</div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                <input type="text" id="clNameInput" placeholder="예: 권준구" list="clStaffList"
+                <input type="text" id="clNameInput" placeholder="예: 홍길동" list="clStaffList"
                     style="flex:1;min-width:200px;padding:10px;border:2px solid var(--border);border-radius:8px;font-size:14px;">
                 <datalist id="clStaffList"></datalist>
                 <button class="btn btn-primary" onclick="clSaveIdentity()" style="padding:10px 16px;">확인</button>
@@ -2604,6 +2604,7 @@ async function saveBannerSettings(){
 // localStorage 백업 (Vercel 콜드스타트 시 데이터 보존)
 const LS_KEY='airoom_backup';
 function saveToLocal(){
+    if(!authToken)return; // 세션이 끝난 뒤에는 사본을 다시 만들지 않는다(감사 R1 #6)
     try{
         const d={categories,links,trainings,staff,trainingRecords,sections,schedules,tabsConfig,newsPosts,collections,esignDocs,tdistDocs,ts:Date.now()};
         // 빈 데이터로 기존 백업을 덮어쓰지 않도록 보호
@@ -2637,8 +2638,7 @@ async function api(m,u,b,_retry=0){
         if(r.status===401){
             // 세션 만료 → 로그인 화면으로
             authToken=null;authRole=null;
-            localStorage.removeItem('airoom_auth_token');
-            localStorage.removeItem('airoom_auth_role');try{localStorage.removeItem(LS_KEY);}catch(e){} /* 공용 PC: 로그아웃·세션 만료 때 자료 사본도 지움(자문 4) */
+            clearLocalSession(); /* 공용 PC: 로그아웃·세션 만료 때 자료 사본과 본인 식별 값도 지움(자문 4) */
             document.getElementById('authOverlay').classList.remove('hidden');
             document.getElementById('authOverlay').style.display='';
             return _API_FAIL;
@@ -2708,8 +2708,7 @@ async function checkAuth(){
         const data=await r.json();
         if(!data.valid){
             authToken=null;authRole=null;
-            localStorage.removeItem('airoom_auth_token');
-            localStorage.removeItem('airoom_auth_role');try{localStorage.removeItem(LS_KEY);}catch(e){} /* 공용 PC: 로그아웃·세션 만료 때 자료 사본도 지움(자문 4) */
+            clearLocalSession(); /* 공용 PC: 로그아웃·세션 만료 때 자료 사본과 본인 식별 값도 지움(자문 4) */
             document.getElementById('authOverlay').classList.remove('hidden');
             return false;
         }
@@ -2723,13 +2722,14 @@ async function checkAuth(){
     }
 }
 
-function logout(){
+async function logout(){
     if(!confirm('로그아웃 하시겠습니까?'))return;
-    fetch('/api/auth/logout',{method:'POST',headers:{'X-Auth-Token':authToken}}).catch(()=>{});
+    const tok=authToken;
     authToken=null;authRole=null;
+    clearLocalSession(); // 공용 PC: 자료 사본과 본인 식별 값도 지움(자문 4)
     try{if(window.firebase&&firebase.auth)firebase.auth().signOut();}catch(e){} // 창고 출입증도 같이 끝낸다(지적12)
-    localStorage.removeItem('airoom_auth_token');
-    localStorage.removeItem('airoom_auth_role');try{localStorage.removeItem(LS_KEY);}catch(e){} /* 공용 PC: 로그아웃·세션 만료 때 자료 사본도 지움(자문 4) */
+    // 서버 세션 끝내기를 새로고침이 끊지 않게 기다린다(keepalive)
+    try{await fetch('/api/auth/logout',{method:'POST',headers:{'X-Auth-Token':tok||''},keepalive:true});}catch(e){}
     location.reload();
 }
 
@@ -2766,14 +2766,21 @@ async function init(){
         ]);
         const backup=loadFromLocal();
         let serverFail=0,restored=0;
-        function pick(res,bkKey,fallback,apiPath){
-            // 서버 실패(_API_FAIL) → 백업에서 복원 (서버에 다시 저장)
+        // docKind: 비밀번호·제출 자료가 든 문서 목록. 비어 있어도 정상이라 서버로 되밀지 않고, 옛 사본의 비밀번호·제출 자료는 걷어낸다(감사 R1 #8).
+        function cleanDocs(v,docKind){
+            if(!docKind||!Array.isArray(v))return v;
+            return v.map(d=>{if(!d||typeof d!=='object')return d;const{password,currentPassword,...r}=d;if(password)r.hasPassword=true;
+                if(docKind==='tdist'&&Array.isArray(r.submissions)){r.submissionCount=r.submissions.length;delete r.submissions;}return r;});
+        }
+        function pick(res,bkKey,fallback,apiPath,docKind){
+            // 서버 실패(_API_FAIL) → 백업에서 복원 (서버에 다시 저장. 문서 목록은 화면에만)
             if(res===_API_FAIL){
                 serverFail++;
                 const bk=backup?backup[bkKey]:null;
-                if(!isEmptyData(bk)){api('POST',apiPath,bk);console.log('서버실패→백업복원:',bkKey);restored++;return bk;}
+                if(!isEmptyData(bk)){if(!docKind)api('POST',apiPath,bk);console.log('서버실패→백업복원:',bkKey);restored++;return cleanDocs(bk,docKind);}
                 return fallback;
             }
+            if(docKind)return cleanDocs(res||fallback,docKind);
             // 서버 빈 데이터 → 백업에서 복원
             if(isEmptyData(res)){
                 const bk=backup?backup[bkKey]:null;
@@ -2790,9 +2797,9 @@ async function init(){
         schedules=pick(results[6],'schedules',[],'/api/schedules');
         tabsConfig=pick(results[7],'tabsConfig',[],'/api/tabs');
         newsPosts=pick(results[8],'newsPosts',[],'/api/news');
-        collections=pick(results[9],'collections',[],'/api/collections');
-        esignDocs=pick(results[10],'esignDocs',[],'/api/esign-docs');
-        tdistDocs=pick(results[11],'tdistDocs',[],'/api/tdist-docs');
+        collections=pick(results[9],'collections',[],'/api/collections','col');
+        esignDocs=pick(results[10],'esignDocs',[],'/api/esign-docs','esign');
+        tdistDocs=pick(results[11],'tdistDocs',[],'/api/tdist-docs','tdist');
         checklistPosts=pick(results[12],'checklistPosts',[],'/api/checklist-posts');
         checklistExtraStaff=pick(results[13],'checklistExtraStaff',[],'/api/checklist-extra-staff');
         if(serverFail>0)showToast('서버 연결 일부 실패 ('+serverFail+'건) - 백업에서 복원','error');
@@ -5493,7 +5500,7 @@ function ttRenderMe(){
     const id=ttMyId();const me=id&&clAllStaff().find(s=>s.id===id);
     if(!me){
         box.innerHTML=`<span>👤 내 이름을 알려주시면 남은 연수를 챙겨드려요</span>
-            <input type="text" id="ttNameInput" list="ttNameList" placeholder="예: 권준구" onkeydown="if(event.key==='Enter')ttSaveIdentity()">
+            <input type="text" id="ttNameInput" list="ttNameList" placeholder="예: 홍길동" onkeydown="if(event.key==='Enter')ttSaveIdentity()">
             <datalist id="ttNameList">${clAllStaff().map(s=>`<option value="${esc(s.name)}">`).join('')}</datalist>
             <button class="btn btn-primary" onclick="ttSaveIdentity()" style="padding:8px 14px;">확인</button>`;
         return;
@@ -6897,6 +6904,15 @@ function showToast(msg,type=''){
     c.appendChild(t);setTimeout(()=>t.remove(),3000);
 }
 function esc(t){const d=document.createElement('div');d.textContent=t;return d.innerHTML;}
+// 학부모가 낸 값은 믿지 않는다: 서명 그림은 data:image 만, 첨부 링크는 https 만, 속성에 넣을 때는 따옴표까지 바꾼다(감사 R1 #5)
+function safeImgSrc(v){return (typeof v==='string'&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v))?v:'';}
+function escAttr(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function safeHttpUrl(u){return (typeof u==='string'&&/^https:\/\//i.test(u))?u:'#';}
+// 로그아웃·세션 만료 때 이 기기에 남기지 않을 값(공용 PC, 자문 4)
+const LOCAL_SESSION_KEYS=['airoom_auth_token','airoom_auth_role','airoom_ws_staffId','airoom_ws_name','airoom_pl_confirmer','airoom_codocs_scope','bannerData'];
+function clearLocalSession(){try{LOCAL_SESSION_KEYS.forEach(k=>localStorage.removeItem(k));localStorage.removeItem(LS_KEY);}catch(e){}}
+// 다시 시도하지 않고 서버 문구를 그대로 돌려주는 호출(비밀번호 확인·삭제처럼 실패 이유를 보여 줘야 할 때)
+async function apiRaw(m,u,b){try{const r=await fetch(u,{method:m,headers:{'Content-Type':'application/json','X-Auth-Token':authToken||''},body:b?JSON.stringify(b):undefined});let d={};try{d=await r.json();}catch(e){}return {ok:r.ok,status:r.status,data:d||{}};}catch(e){return {ok:false,status:0,data:{error:'네트워크 오류로 처리하지 못했습니다.'}};}}
 
 // ===== TAB MANAGEMENT =====
 async function initTabsConfig(){
@@ -6911,7 +6927,7 @@ async function initTabsConfig(){
     if(tabsConfig.length<beforeLen) needsSave=true;
     // defaults에서 부서탭 데이터 병합
     try{
-        const resp=await fetch('/defaults/tabs.json');
+        const resp=await fetch('/defaults/tabs.json',{headers:{'X-Auth-Token':authToken||''}}) /* 실명이 든 기본값이라 로그인 뒤에만(감사 R1 #3) */;
         if(resp.ok){
             const defaultFullTabs=await resp.json();
             if(defaultFullTabs&&defaultFullTabs.length){
@@ -7505,8 +7521,9 @@ async function esignReopen(id){
 
 async function esignDelete(id){
     if(!confirm('이 문서를 삭제할까요? 제출된 데이터도 모두 삭제됩니다.'))return;
+    {const dr=await apiRaw('DELETE','/api/items/esign-docs/'+encodeURIComponent(id));
+     if(!dr.ok){showToast(dr.data.error||'삭제하지 못했습니다','error');return;}}
     esignDocs=esignDocs.filter(d=>d.id!==id);
-    await api('POST','/api/esign-docs',esignDocs);
     saveToLocal();renderEsignList();
     showToast('문서가 삭제되었습니다','success');
 }
@@ -7536,11 +7553,11 @@ function esignViewSubs(id){
                     html+=`<div style="margin-bottom:6px;">`;
                     html+=`<span style="font-size:11px;color:var(--text-light);">${esc(f.label||getFieldLabel(f.type))}</span><br>`;
                     if(f.type==='signature'&&v){
-                        html+=`<img src="${v}" style="max-width:200px;max-height:80px;border:1px solid #ddd;border-radius:6px;">`;
+                        html+=`<img src="${safeImgSrc(v)}" alt="서명" style="max-width:200px;max-height:80px;border:1px solid #ddd;border-radius:6px;">`;
                     } else if(f.type==='checkbox'){
                         html+=`<span style="font-size:13px;">${v?'☑️ 동의':'⬜ 미동의'}</span>`;
                     } else if(f.type==='file'&&v){
-                        html+=`<a href="${esc(v.url||'#')}" target="_blank" style="font-size:12px;">📎 ${esc(v.name||'파일')}</a>`;
+                        html+=`<a href="${escAttr(safeHttpUrl(v.url))}" target="_blank" rel="noopener noreferrer" style="font-size:12px;">📎 ${esc(v.name||'파일')}</a>`;
                     } else {
                         html+=`<span style="font-size:13px;">${esc(String(v))}</span>`;
                     }
@@ -7707,7 +7724,8 @@ async function submitCollectionCreate(){
         createdAt:Date.now()
     };
     collections.push(col);
-    await api('POST','/api/collections',collections);
+    {const cr=await apiRaw('POST','/api/collections',collections);
+     if(!cr.ok){collections=collections.filter(c=>c!==col);showToast(cr.data.error||'저장하지 못했습니다','error');return;}}
     delete col.password;col.hasPassword=true; // 서버가 해시로 저장 — 화면·사본에는 두지 않는다
     saveToLocal();renderCollections();
     closeModal('collectionCreateModal');
@@ -7895,8 +7913,9 @@ async function submitCollectionDelete(){
             if(f.storagePath) await deleteFromFirebase(f.storagePath,{state:delState});
         }
     }
+    {const dr=await apiRaw('DELETE','/api/items/collections/'+encodeURIComponent(colId),{password:pw});
+     if(!dr.ok){showToast(dr.data.error||'삭제하지 못했습니다','error');return;}}
     collections=collections.filter(c=>c.id!==colId);
-    await api('POST','/api/collections',collections);
     saveToLocal();renderCollections();
     closeModal('collectionDeleteModal');
     showToast('자료 집계가 삭제되었습니다','success');
@@ -12208,6 +12227,7 @@ function openTdistCreate(){
     document.getElementById('tdistPdfUpload').style.display='';
     document.getElementById('tdistPdfThumbnails').style.display='none';
     tdistGoStep(1);
+    {const pwEl=document.getElementById('tdistPassword');if(pwEl&&!document.getElementById('tdistEditId').value)pwEl.placeholder='';}
     openModal('tdistCreateModal');
 }
 
@@ -12233,6 +12253,7 @@ function openTdistEdit(id){
         tdistLoadPdfFromData();
     }
     tdistGoStep(1);
+    {const pwEl=document.getElementById('tdistPassword');if(pwEl&&!document.getElementById('tdistEditId').value)pwEl.placeholder='';}
     openModal('tdistCreateModal');
 }
 
@@ -12582,7 +12603,9 @@ async function submitTdistCreate(){
 
     if(editId){
         const doc=tdistDocs.find(d=>d.id===editId);if(!doc)return;
-        doc.title=title;doc.manager=manager;if(password)doc.password=password;
+        doc.title=title;doc.manager=manager;
+        if(password&&doc.hasPassword&&authRole!=='admin'){const cur=prompt('비밀번호를 바꾸려면 지금 비밀번호를 입력하세요.')||'';if(!cur)return;doc.currentPassword=cur;}
+        if(password)doc.password=password;
         doc.deadline=document.getElementById('tdistDeadline').value;
         doc.description=document.getElementById('tdistDesc').value.trim();
         doc.pdfData=tdistPdfData;
@@ -12606,7 +12629,9 @@ async function submitTdistCreate(){
         };
         tdistDocs.push(doc);
     }
-    await api('POST','/api/tdist-docs',tdistDocs);
+    const tr=await apiRaw('POST','/api/tdist-docs',tdistDocs);
+    tdistDocs.forEach(d=>{delete d.currentPassword;});
+    if(!tr.ok){showToast(tr.data.error||'저장하지 못했습니다','error');try{const fresh=await api('GET','/api/tdist-docs');if(Array.isArray(fresh))tdistDocs=fresh;}catch(e){}renderTdistList();return;}
     tdistDocs.forEach(d=>{if(d.password){delete d.password;d.hasPassword=true;}}); // 서버가 해시로 저장
     saveToLocal();renderTdistList();
     closeModal('tdistCreateModal');
@@ -12673,8 +12698,12 @@ async function tdistReopen(id){
 
 async function tdistDelete(id){
     if(!confirm('이 문서를 삭제할까요? 제출된 데이터도 모두 삭제됩니다.'))return;
+    const td=tdistDocs.find(d=>d.id===id);
+    let delPw='';
+    if(td&&td.hasPassword&&authRole!=='admin'){delPw=prompt('이 문서의 비밀번호를 입력하세요.')||'';if(!delPw)return;}
+    {const dr=await apiRaw('DELETE','/api/items/tdist-docs/'+encodeURIComponent(id),{password:delPw});
+     if(!dr.ok){showToast(dr.data.error||'삭제하지 못했습니다','error');return;}}
     tdistDocs=tdistDocs.filter(d=>d.id!==id);
-    await api('POST','/api/tdist-docs',tdistDocs);
     saveToLocal();renderTdistList();showToast('삭제되었습니다','success');
 }
 
@@ -12697,8 +12726,8 @@ async function tdistVerifyPw(){
             headers:{'Content-Type':'application/json','X-Auth-Token':authToken||''},
             body:JSON.stringify({password:pw})
         });
-        if(res.status===403){
-            document.getElementById('tdistPwError').textContent='비밀번호가 올바르지 않습니다.';
+        if(res.status===403||res.status===429||res.status===401){
+            document.getElementById('tdistPwError').textContent=res.status===403?'비밀번호가 올바르지 않습니다.':res.status===429?'여러 번 틀려 잠시 잠겼습니다. 15분 뒤에 다시 해 주세요.':'로그인이 끝났습니다. 다시 로그인해 주세요.';
             document.getElementById('tdistPwError').style.display='block';return;
         }
         if(!res.ok)throw new Error('서버 오류');
@@ -12736,7 +12765,7 @@ function tdistShowSubs(data){
                 const v=s.values?s.values[f.id]:'';
                 html+=`<div style="background:white;border-radius:8px;padding:8px 10px;border:1px solid #eee;">`;
                 html+=`<div style="font-size:10px;color:var(--text-light);margin-bottom:3px;">${esc(f.label||getFieldLabel(f.type))}</div>`;
-                if(f.type==='signature'&&v) html+=`<img src="${v}" style="max-width:150px;max-height:60px;border:1px solid #ddd;border-radius:4px;">`;
+                if(f.type==='signature'&&v) html+=`<img src="${safeImgSrc(v)}" alt="서명" style="max-width:150px;max-height:60px;border:1px solid #ddd;border-radius:4px;">`;
                 else if(f.type==='checkbox') html+=`<span style="font-size:13px;">${v?'☑️ 동의':'⬜ 미동의'}</span>`;
                 else html+=`<span style="font-size:13px;font-weight:600;">${esc(String(v||'-'))}</span>`;
                 html+=`</div>`;
@@ -12830,7 +12859,7 @@ async function tdistDownloadSubPdf(subIdx){
                     const img=await newDoc.embedPng(imgBytes);
                     const s=Math.min(fw,fh);
                     page.drawImage(img,{x:fx,y:fy,width:s,height:s});
-                }else if(f.type==='signature'&&v){
+                }else if(f.type==='signature'&&safeImgSrc(v)){
                     try{
                         const sigRaw=v.split(',')[1];
                         const sigBytes=Uint8Array.from(atob(sigRaw),c=>c.charCodeAt(0));
