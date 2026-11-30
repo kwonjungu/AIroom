@@ -224,6 +224,7 @@
           <input type="password" id="mgr-signup-pw2" placeholder="동일 비밀번호" autocomplete="new-password">
         </div>
         <p id="mgr-signup-err" class="text-xs text-red-500 hidden"></p>
+        <p id="mgr-signup-ok" class="text-xs text-emerald-700 hidden"></p>
         <p class="text-xs text-gray-500">가입을 신청하면 우리 학교 결재자가 승인한 뒤에 로그인할 수 있습니다.</p>
         <button data-action="mgr-signup" class="w-full bg-[#1c69d4] active:bg-[#1c69d4] text-white font-bold py-3 rounded-none">가입 신청</button>
       </div>
@@ -907,7 +908,7 @@ const HELP_SLIDES = [
     badge: { cls: 'bg-gray-50 text-gray-800', num: 1 },
     icon: '🍚',
     title: '월별 식단 입력하기',
-    sub: '로그인 불필요 · 한 달에 한 번',
+    sub: '담당자 로그인 필요 · 한 달에 한 번',
     body: `
       <p class="text-gray-700 leading-relaxed mb-3"><b>백암초등학교 본교</b>에서 받은 <b>한글(HWPX) 또는 PDF 식단표지</b>를 업로드하면 AI가 날짜별 점심 메뉴를 자동으로 추출해 저장합니다.</p>
       <ul class="text-sm text-gray-600 space-y-1.5 pl-1 mb-3">
@@ -1380,6 +1381,7 @@ async function mgrLogin() {
 
 async function mgrSignup() {
   $('mgr-signup-err').classList.add('hidden');
+  $('mgr-signup-ok').classList.add('hidden');
   const name = $('mgr-signup-name').value.trim();
   const pw  = $('mgr-signup-pw').value;
   const pw2 = $('mgr-signup-pw2').value;
@@ -1390,7 +1392,7 @@ async function mgrSignup() {
     const data = await bapApi('POST', '/signup', { role: 'manager', name, password: pw });
     if (data.pending) {
       $('mgr-signup-pw').value = ''; $('mgr-signup-pw2').value = '';
-      showErr('mgr-signup-err', '가입 신청을 보냈습니다. 결재자가 승인하면 로그인 탭에서 들어올 수 있습니다.');
+      const ok = $('mgr-signup-ok'); ok.textContent = '가입 신청을 보냈습니다. 결재자가 승인하면 로그인 탭에서 들어올 수 있습니다.'; ok.classList.remove('hidden');
       return;
     }
     setBapToken(data.token);
@@ -2393,7 +2395,7 @@ async function mpDeleteAccount() {
 }
 
 // ═══════════════════════════════════════════════
-// 월별 식단 업로드 (랜딩에서 직접 진입, 로그인 불필요)
+// 월별 식단 업로드 (랜딩에서 직접 진입, 조회는 로그인 없이, 저장은 담당자·결재자 로그인)
 // ═══════════════════════════════════════════════
 function initMenuUploadView() {
   const now = new Date();

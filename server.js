@@ -2064,22 +2064,31 @@ app.post('/api/bap/auth/change-password', bapAuth, async (req, res) => {
 // 결재자 전용: 담당자 가입 승인
 function bapBossOnly(req, res, next) { if (req.bapSession.role !== 'boss') return res.status(403).json({ error: '결재자만 할 수 있습니다.' }); next(); }
 app.get('/api/bap/auth/requests', bapAuth, bapBossOnly, async (req, res) => {
-    const map = (await readData(bapRoleKey('manager', req.bapSchool))) || {};
-    res.json({ requests: Object.keys(map).filter(n => map[n] && map[n].pending).map(n => ({ name: n, createdAt: map[n].createdAt })) });
+    try {
+        const map = (await readData(bapRoleKey('manager', req.bapSchool))) || {};
+        res.json({ requests: Object.keys(map).filter(n => map[n] && map[n].pending).map(n => ({ name: n, createdAt: map[n].createdAt })) });
+    } catch (e) {
+        res.status(500).json({ error: '서버 오류가 발생했습니다.' });
+    }
 });
 app.post('/api/bap/auth/requests/:action', bapAuth, bapBossOnly, async (req, res) => {
     const action = req.params.action, name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     if (!['approve', 'reject'].includes(action) || !name) return res.status(400).json({ error: '요청 형식이 올바르지 않습니다.' });
     const file = bapRoleKey('manager', req.bapSchool);
     let found = false;
-    await withRedisLock('data:' + file, async () => {
-        const map = (await readData(file)) || {};
-        if (!Object.prototype.hasOwnProperty.call(map, name) || !map[name].pending) return;
-        found = true;
-        if (action === 'approve') { delete map[name].pending; map[name].approvedBy = req.bapSession.name; map[name].approvedAt = new Date().toISOString(); }
-        else delete map[name];
-        await writeData(file, map);
-    });
+    try {
+        await withRedisLock('data:' + file, async () => {
+            const map = (await readData(file)) || {};
+            if (!Object.prototype.hasOwnProperty.call(map, name) || !map[name].pending) return;
+            found = true;
+            if (action === 'approve') { delete map[name].pending; map[name].approvedBy = req.bapSession.name; map[name].approvedAt = new Date().toISOString(); }
+            else delete map[name];
+            await writeData(file, map);
+        });
+    } catch (e) {
+        const known = e.status && e.status < 500;
+        return res.status(known ? e.status : 500).json({ error: known ? e.message : '서버 오류가 발생했습니다.' });
+    }
     if (!found) return res.status(404).json({ error: '승인 대기 중인 이름이 아닙니다.' });
     res.json({ ok: true });
 });
