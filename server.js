@@ -333,7 +333,9 @@ app.get(['/copy/vibecoding', '/copy/vibecoding.html'], (req, res) => res.sendFil
 app.get('/copy/doc/:token', (req, res) => res.sendFile(path.join(__dirname, 'public', 'doc.html')));
 app.use('/defaults-copy', express.static(path.join(__dirname, 'defaults-copy')));
 app.use(express.static(path.join(__dirname, 'public')));
-app.use('/defaults', express.static(path.join(__dirname, 'defaults')));
+// 실데이터 초기값 폴더(defaults/)에는 교직원 명부 등이 있어 공개 서빙하지 않는다. 화면이 받는 것은 탭 기본값 하나뿐(2026-11-30 자문 3-5).
+app.get('/defaults/tabs.json', (req, res) => res.sendFile(path.join(__dirname, 'defaults', 'tabs.json')));
+app.use('/defaults', (req, res) => res.status(404).end());
 app.use('/defaults-posting', express.static(path.join(__dirname, 'defaults-posting')));
 
 // 급식일지: /bap2/(백봉초), /bap3/(장평초)는 /bap/index.html을 공유하지만
