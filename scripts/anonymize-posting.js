@@ -14,7 +14,7 @@ const DST = path.join(__dirname, '..', 'defaults-posting');
 // 길이가 긴 키부터 정렬하여 부분 매칭 사고를 방지.
 const NAME_MAP = {
     // 관리자
-    '하춘식': '김교장',
+    '이경호': '김교장',
     '조성균': '이교감',
     // 담임
     '권준구': '김선생',
