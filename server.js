@@ -1890,8 +1890,10 @@ app.post('/api/bap/revise-menu', bapAuth, express.json({ limit: '20mb' }), async
 // 메인 앱 세션과 충돌 방지. 33명 내부 학교용이라 단순/실용 우선.
 const BAP_SESSION_TTL = 30 * 86400; // 30일
 
+// 계정 표가 일반 객체라 __proto__ 같은 예약 이름은 받지 않는다(감사 R4 #1)
+const BAP_RESERVED_NAMES = new Set(['__proto__', 'constructor', 'prototype', 'tostring', 'valueof', 'hasownproperty']);
 function bapValidName(s) {
-    return typeof s === 'string' && s.trim().length >= 1 && s.trim().length <= 30;
+    return typeof s === 'string' && s.trim().length >= 1 && s.trim().length <= 30 && !BAP_RESERVED_NAMES.has(s.trim().toLowerCase());
 }
 function bapValidPw(s) {
     return typeof s === 'string' && s.length >= 4 && s.length <= 128;
