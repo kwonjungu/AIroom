@@ -91,7 +91,7 @@ test('AL01: 급식일지·백암이 출입증 발급 응답의 서명 토큰 cla
 });
 
 // ================================================================ AL01 규칙 본문
-for (const f of ['docs/meeting-2026-11-25/firestore_lock_proposal.rules', 'docs/meeting-2026-11-25/publish/firestore.publish+lock.rules']) {
+for (const f of ['firestore.rules', 'docs/meeting-2026-11-25/firestore_lock_proposal.rules', 'docs/meeting-2026-11-25/publish/firestore.publish+lock.rules']) {
     test(`AL01 ${f}: isBa·bapOk 가 until(ms) > request.time 을 검사한다`, () => {
         const src = read(f);
         for (const fn of ['isBa', 'bapOk']) {
@@ -105,10 +105,14 @@ for (const f of ['docs/meeting-2026-11-25/firestore_lock_proposal.rules', 'docs/
         assert.match(fresh[1], /request\.time\.toMillis\(\) < request\.auth\.token\.get\('until', 0\)/);
     });
 }
-test('AL01: 게시 후보에 제안 블록이 그대로 들어 있다', () => {
-    const prop = read('docs/meeting-2026-11-25/firestore_lock_proposal.rules');
-    const pub = read('docs/meeting-2026-11-25/publish/firestore.publish+lock.rules');
-    assert.ok(pub.replace(/\r\n/g, '\n').includes(prop.replace(/\r\n/g, '\n').trim()), '제안 전체 포함');
+test('AL01: 저장소 firestore.rules 와 게시 후보에 제안 블록이 그대로 들어 있고 bap_users·bap_config 가 닫혀 있다', () => {
+    const prop = read('docs/meeting-2026-11-25/firestore_lock_proposal.rules').replace(/\r\n/g, '\n').trim();
+    for (const f of ['firestore.rules', 'docs/meeting-2026-11-25/publish/firestore.publish+lock.rules']) {
+        const body = read(f).replace(/\r\n/g, '\n');
+        assert.ok(body.includes(prop), `${f}: 제안 전체 포함`);
+        assert.match(body, /match \/bap_users\/\{name\}\s*\{\s*allow read, write: if false;\s*\}/, `${f}: bap_users 차단`);
+        assert.match(body, /match \/bap_config\/\{id\}\s*\{\s*allow read, write: if false;\s*\}/, `${f}: bap_config 차단`);
+    }
 });
 
 // ================================================================ AL01 codocs 만료 전 재로그인

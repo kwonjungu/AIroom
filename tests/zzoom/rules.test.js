@@ -20,11 +20,15 @@ let env;
 
 function split(h) { const [host, port] = h.split(':'); return { host, port: Number(port) }; }
 const claims = (o = {}) => Object.assign({ zz: 1, mid: 'm1', role: 'viewer', until: Date.now() + HOUR }, o);
-const as = (o) => {
-  const c = claims(o);
+const ctxWith = (uid, base, o = {}) => {
+  const c = Object.assign({}, base, o);
   for (const k of Object.keys(c)) if (c[k] === undefined) delete c[k];
-  return env.authenticatedContext('u_' + Math.random().toString(36).slice(2), c);
+  return env.authenticatedContext(uid, c);
 };
+const as = (o) => ctxWith('u_' + Math.random().toString(36).slice(2), claims(), o);
+const ba = (o = {}) => ctxWith('baekam-user', { ba: 1, until: Date.now() + HOUR }, o);
+const cp = (o = {}) => ctxWith('baekam-copy', { cp: 1, until: Date.now() + HOUR }, o);
+const bap = (school = 'bap', br = 'm', o = {}) => ctxWith(`bap-${school}-${br}`, { bp: school, br, until: Date.now() + HOUR }, o);
 const db = (ctx) => ctx.firestore();
 const bytes = (n) => Buffer.alloc(n, 1);
 
@@ -47,8 +51,17 @@ beforeEach(async () => {
     for (const sub of ['agenda', 'pages', 'strokes', 'hands', 'chat', 'polls', 'transcript', 'people']) {
       await d.doc(`zzoom_meetings/m1/${sub}/x1`).set({ pageKey: 'a_1', v: 1 });
     }
-    await d.doc('codocs_sheets/s1').set({ title: 't', columns: [{ key: 'a' }] });
-    await d.doc('codocs_sheets/s1/rows/r1').set({ cells: {} });
+    await d.doc('bap_users/u1').set({ pwHash: 'a'.repeat(64), createdAt: '2026-01-01' });
+    await d.doc('bap_config/boss').set({ pinHash: 'b'.repeat(64), bossName: 'boss' });
+    await d.doc('bap_menus/2026-11-26').set({ lunch: '쌀밥, 미역국' });
+    await d.doc('bap2_menus/2026-11-26').set({ lunch: '보리밥, 된장국' });
+    await d.doc('bap_journals/2026-11-26').set({ date: '2026-11-26', status: 'submitted', managerName: 'mgr1' });
+    await d.doc('bap_journals/2026-11-25').set({ date: '2026-11-25', status: 'approved', managerName: 'mgr1', bossName: 'boss1' });
+    await d.doc('bap2_journals/2026-11-26').set({ date: '2026-11-26', status: 'submitted', managerName: 'mgr2' });
+    await d.doc('codocs_members/m1').set({ name: '사용자1', position: '교사', scope: '본교', order: 0 });
+    await d.doc('codocs_sheets/s1').set({ title: 'IP 대장', columns: [{ key: 'a', label: 'A', type: 'text' }], order: 0 });
+    await d.doc('codocs_sheets/s1/rows/r1').set({ scope: '본교', cells: { a: '10.0.0.1' }, owner: '사용자1', order: 1000 });
+    await d.doc('codocs_sheets/s1/presence/c1').set({ name: '사용자1', scope: '본교', cell: '' });
   });
 });
 
@@ -105,18 +118,145 @@ for (const role of ['viewer', 'host']) {
   }
 }
 
-// ── 기존 규칙 유지 ──
-T('기존 codocs 시트·행 읽기 계속 허용(비로그인)', async () => {
-  const d = db(env.unauthenticatedContext());
+// ── 기존 앱 Firestore 잠금(codocs_* · bap_users · bap_config · bap*_menus · bap*_journals) ──
+T('bap_users·bap_config 는 비로그인·ba·bap·zz 모두 읽기·쓰기 전면 차단', async () => {
+  for (const c of [env.unauthenticatedContext(), ba(), bap('bap', 'b'), as({ role: 'host' })]) {
+    const d = db(c);
+    await no(d.doc('bap_users/u1').get());
+    await no(d.collection('bap_users').get());
+    await no(d.doc('bap_users/u2').set({ pwHash: 'x'.repeat(64), createdAt: '2026-11-30' }));
+    await no(d.doc('bap_config/boss').get());
+    await no(d.collection('bap_config').get());
+    await no(d.doc('bap_config/boss2').set({ pinHash: 'x'.repeat(64), bossName: 'b' }));
+  }
+});
+
+T('codocs_* 는 비로그인·cp·bap·zz 및 만료·형식오류 ba 를 거절', async () => {
+  const bad = [
+    env.unauthenticatedContext(),
+    cp(),
+    bap('bap', 'b'),
+    as({ role: 'host' }),
+    ba({ until: Date.now() - 1000 }),
+    ba({ until: undefined }),
+    ba({ until: String(Date.now() + HOUR) }),
+  ];
+  for (const c of bad) {
+    const d = db(c);
+    await no(d.doc('codocs_members/m1').get());
+    await no(d.collection('codocs_members').get());
+    await no(d.doc('codocs_sheets/s1').get());
+    await no(d.collection('codocs_sheets').get());
+    await no(d.doc('codocs_sheets/s1/rows/r1').get());
+    await no(d.doc('codocs_sheets/s1/rows/r2').set({ cells: { a: '1' } }));
+    await no(d.doc('codocs_sheets/s1/presence/c1').get());
+    await no(d.doc('codocs_sheets/s1/presence/c1').delete());
+  }
+});
+
+T('codocs_members·sheets·rows·presence 는 유효 ba 출입증의 화면 동작을 허용하고 형식 오류를 거절', async () => {
+  const d = db(ba());
+  // codocs_members
+  await ok(d.doc('codocs_members/m1').get());
+  await ok(d.collection('codocs_members').get());
+  await ok(d.doc('codocs_members/m2').set({ name: '사용자2', position: '교사', scope: '수정분교', order: 10 }));
+  await no(d.doc('codocs_members/m3').set({ name: '', scope: '본교' }));
+  await no(d.doc('codocs_members/m4').set({ name: 'a'.repeat(30), scope: '본교' }));
+  await ok(d.doc('codocs_members/m2').delete());
+  // codocs_sheets
   await ok(d.doc('codocs_sheets/s1').get());
+  await ok(d.collection('codocs_sheets').get());
+  await ok(d.doc('codocs_sheets/s2').set({ title: '물품 대장', columns: [{ key: 'k1', label: '품명', type: 'text' }], order: 1 }));
+  await ok(d.doc('codocs_sheets/s1').update({ scopes: ['본교', '수정분교'] }));
+  await no(d.doc('codocs_sheets/s3').set({ title: '', columns: [{ key: 'k1' }] }));
+  await no(d.doc('codocs_sheets/s4').set({ title: '빈열', columns: [] }));
+  await ok(d.doc('codocs_sheets/s2').delete());
+  // rows (생성·셀 병합 수정·순서 수정·삭제)
   await ok(d.collection('codocs_sheets/s1/rows').get());
+  await ok(d.doc('codocs_sheets/s1/rows/r2').set({ scope: '본교', cells: { a: '10.0.0.2' }, owner: '사용자1', order: 2000 }));
+  await ok(d.doc('codocs_sheets/s1/rows/r1').update({ 'cells.b': '값', updatedBy: '사용자1' }));
+  await ok(d.doc('codocs_sheets/s1/rows/r1').update({ order: 500 }));
+  await no(d.doc('codocs_sheets/s1/rows/r3').set({ cells: 'not-map' }));
+  await ok(d.doc('codocs_sheets/s1/rows/r2').delete());
+  // presence (생성·수정·삭제)
+  await ok(d.collection('codocs_sheets/s1/presence').get());
+  await ok(d.doc('codocs_sheets/s1/presence/c2').set({ name: '사용자1', scope: '본교', cell: 'r1:a', ms: Date.now() }));
+  await no(d.doc('codocs_sheets/s1/presence/c3').set({ name: 'a'.repeat(30), cell: '' }));
+  await ok(d.doc('codocs_sheets/s1/presence/c1').delete());
 });
-T('기존 codocs 행 쓰기 규칙 유지', async () => {
-  const d = db(env.unauthenticatedContext());
-  await ok(d.doc('codocs_sheets/s1/rows/r2').set({ cells: { a: 1 } }));
-  await no(d.doc('codocs_sheets/s1/rows/r3').set({ cells: 'x' }));
+
+T('bap*_menus: 읽기는 공개, 쓰기·삭제는 해당 학교 유효 bap 출입증만 허용', async () => {
+  // 공개 읽기
+  for (const c of [env.unauthenticatedContext(), cp(), ba(), bap('bap', 'm')]) {
+    await ok(db(c).doc('bap_menus/2026-11-26').get());
+    await ok(db(c).collection('bap_menus').get());
+  }
+  // 비권한·타학교·만료 쓰기/삭제 거절
+  for (const c of [env.unauthenticatedContext(), ba(), cp(), as(), bap('bap2', 'b'), bap('bap', 'm', { until: Date.now() - 1000 })]) {
+    const d = db(c);
+    await no(d.doc('bap_menus/2026-11-27').set({ lunch: '카레라이스' }));
+    await no(d.doc('bap_menus/2026-11-26').delete());
+  }
+  // 같은 학교 담당자·결재자 쓰기·삭제 허용 + 형식 검증
+  await ok(db(bap('bap', 'm')).doc('bap_menus/2026-11-27').set({ lunch: '비빔밥, 콩나물국' }));
+  await ok(db(bap('bap', 'b')).doc('bap_menus/2026-11-27').update({ lunch: '비빔밥, 미역국' }));
+  await ok(db(bap('bap', 'm')).doc('bap_menus/2026-11-27').delete());
+  await ok(db(bap('bap2', 'm')).doc('bap2_menus/2026-11-27').set({ lunch: '현미밥' }));
+  await no(db(bap('bap', 'm')).doc('bap_menus/not-a-date').set({ lunch: '밥' }));
+  await no(db(bap('bap', 'm')).doc('bap_menus/2026-11-28').set({ lunch: '가'.repeat(2000) }));
+  await no(db(bap('bap', 'm')).doc('bap_menus/2026-11-29').set({ parsedAt: '2026-11-29' }));
 });
-T('규칙에 없는 컬렉션은 기본 거절', () => no(db(env.unauthenticatedContext()).doc('whatever/x').get()));
+
+T('bap*_journals: 읽기·생성은 해당 학교 bap 출입증만(비로그인·타학교·만료 거절)', async () => {
+  for (const c of [env.unauthenticatedContext(), ba(), cp(), as({ role: 'host' }), bap('bap2', 'b'), bap('bap', 'm', { until: Date.now() - 1000 }), bap('bap', 'm', { until: undefined })]) {
+    const d = db(c);
+    await no(d.doc('bap_journals/2026-11-26').get());
+    await no(d.collection('bap_journals').get());
+    await no(d.doc('bap_journals/2026-11-27').set({ date: '2026-11-27', status: 'submitted', managerName: 'mgr1' }));
+  }
+  // 같은 학교 읽기·쿼리·생성 허용
+  for (const br of ['m', 'b']) {
+    const d = db(bap('bap', br));
+    await ok(d.doc('bap_journals/2026-11-26').get());
+    await ok(d.collection('bap_journals').where('status', '==', 'submitted').get());
+  }
+  await ok(db(bap('bap', 'm')).doc('bap_journals/2026-11-27').set({ date: '2026-11-27', status: 'submitted', managerName: 'mgr1' }));
+  await ok(db(bap('bap2', 'm')).doc('bap2_journals/2026-11-27').set({ date: '2026-11-27', status: 'submitted', managerName: 'mgr2' }));
+  // 생성 형식 위반 거절
+  await no(db(bap('bap', 'm')).doc('bap_journals/bad-date').set({ date: 'bad-date', status: 'submitted', managerName: 'mgr1' }));
+  await no(db(bap('bap', 'b')).doc('bap_journals/2026-11-28').set({ date: '2026-11-28', status: 'approved', managerName: 'mgr1', bossName: 'boss1' }));
+  await no(db(bap('bap', 'm')).doc('bap_journals/2026-11-29').set({ date: '2026-11-29', status: 'submitted', managerName: '' }));
+});
+
+T('bap*_journals: 담당자 재제출·결재자 승인·approved 수정불가·결재자 전용 삭제', async () => {
+  const mgr = db(bap('bap', 'm'));
+  const boss = db(bap('bap', 'b'));
+  const otherBoss = db(bap('bap2', 'b'));
+  // 담당자 재제출(managerName 유지 허용, 변경 거절)
+  await ok(mgr.doc('bap_journals/2026-11-26').update({ status: 'submitted', managerName: 'mgr1', note: '수정' }));
+  await no(mgr.doc('bap_journals/2026-11-26').update({ status: 'submitted', managerName: 'other' }));
+  // approved 일지 수정은 담당자·결재자 모두 거절
+  await no(mgr.doc('bap_journals/2026-11-25').update({ status: 'submitted', managerName: 'mgr1' }));
+  await no(boss.doc('bap_journals/2026-11-25').update({ status: 'approved', managerName: 'mgr1', bossName: 'boss2' }));
+  // 결재 승인(submitted→approved): 결재자만 허용, 담당자·타학교·bossName 누락 거절
+  await no(mgr.doc('bap_journals/2026-11-26').update({ status: 'approved', bossName: 'boss1' }));
+  await no(otherBoss.doc('bap_journals/2026-11-26').update({ status: 'approved', bossName: 'boss2' }));
+  await no(boss.doc('bap_journals/2026-11-26').update({ status: 'approved' }));
+  await ok(boss.doc('bap_journals/2026-11-26').update({ status: 'approved', bossName: 'boss1' }));
+  // 삭제: 담당자·비로그인·타학교·만료 거절, 같은 학교 결재자만 허용(approved 포함)
+  await no(mgr.doc('bap_journals/2026-11-26').delete());
+  await no(db(env.unauthenticatedContext()).doc('bap_journals/2026-11-26').delete());
+  await no(otherBoss.doc('bap_journals/2026-11-26').delete());
+  await no(db(bap('bap', 'b', { until: Date.now() - 1000 })).doc('bap_journals/2026-11-26').delete());
+  await ok(boss.doc('bap_journals/2026-11-26').delete());
+  await ok(boss.doc('bap_journals/2026-11-25').delete());
+});
+
+T('규칙에 없는 컬렉션은 기본 거절(비로그인·ba·bap 모두)', async () => {
+  await no(db(env.unauthenticatedContext()).doc('whatever/x').get());
+  await no(db(ba()).doc('whatever/x').get());
+  await no(db(bap('bap', 'b')).doc('whatever/x').get());
+});
 
 // ── Storage ──
 const up = (ctx, p, n, type) => ctx.storage().ref(p).put(bytes(n), { contentType: type });
@@ -192,8 +332,6 @@ T('storage: 회의 파일 읽기(get)는 같은 mid claim 만, 목록(list)은 �
 });
 
 // 기존 앱 Storage 경로: 2026-11-25 잠금 — 로그인 출입증(ba)·카피본(cp, copy/ 아래) + until(지적12)
-const ba = (o = {}) => env.authenticatedContext('baekam-user', Object.assign({ ba: 1, until: Date.now() + HOUR }, o));
-const cp = (o = {}) => env.authenticatedContext('baekam-copy', Object.assign({ cp: 1, until: Date.now() + HOUR }, o));
 T('storage: 기존 경로는 ba 출입증(until 안)만 읽기·쓰기', async () => {
   await ok(up(ba(), 'training-tracker/s1/a.pdf', 10, 'application/pdf'));
   await ok(ba().storage().ref('training-tracker/s1/a.pdf').getMetadata());
@@ -214,12 +352,14 @@ T('storage: 비로그인은 기존 경로도 못 쓴다(2026-11-25 잠금)', asy
   await no(up(anon, 'training-tracker/s1/a.pdf', 10, 'application/pdf'));
   await no(up(anon, 'root-file.png', 10, 'image/png'));
 });
-T('storage: 비로그인·ba 출입증은 zzoom 경로를 넓은 규칙으로도 못 읽고 못 쓴다', async () => {
-  for (const c of [env.unauthenticatedContext(), ba()]) {
+T('storage: 비로그인·ba·bap 출입증은 zzoom 경로를 넓은 규칙으로도 못 읽고 못 쓰며, bap 은 기존 창고도 거절', async () => {
+  for (const c of [env.unauthenticatedContext(), ba(), bap('bap', 'b')]) {
     await no(up(c, 'zzoom/m1/pages/p9.webp', 10, webp));
     await no(up(c, 'zzoom/m1/up/u1/p001.webp', 10, webp));
     await no(c.storage().ref('zzoom/m1/up/u7/p001.webp').getMetadata());
   }
+  await no(up(bap('bap', 'b'), 'training-tracker/s1/x.pdf', 10, 'application/pdf'));
+  await no(bap('bap', 'b').storage().ref('training-tracker/s1/a.pdf').getMetadata());
 });
 
 // 시험이 하나도 안 돌았는데 통과로 보이지 않게: ZZOOM_REQUIRE_RULES=1 이면 skip 대신 실패(지적15)
