@@ -53,12 +53,16 @@ async function pdfjs() {
   if (!PJ.GlobalWorkerOptions.workerSrc) PJ.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
   return PJ;
 }
-// 변환하는 동안 window.pdfjsLib 에 다른 판이 써지지 않게 막는다(그 사이 연수 챙김이 등이 전역을 써도 3.11 을 받게)
+// 문서 변환기를 한 번이라도 쓰면 그때부터 window.pdfjsLib 를 지킨다: 3.x 가 아닌 값(쭘 엔진의 pdf.js 6.5)이 써지면 무시한다.
+// 변환 중에 도구를 닫아도 엔진이 늦게 전역을 바꾸므로, 변환하는 동안만 잠그면 모자란다(감사 I).
+let guarded = false;
 function lockPdfjsGlobal(on) {
-  if (!PJ) return;
+  if (!on || guarded || !PJ) return;
+  let cur = PJ;
   try {
-    if (on) Object.defineProperty(window, 'pdfjsLib', { configurable: true, enumerable: true, get: () => PJ, set: () => {} });
-    else Object.defineProperty(window, 'pdfjsLib', { configurable: true, enumerable: true, writable: true, value: PJ });
+    Object.defineProperty(window, 'pdfjsLib', { configurable: true, enumerable: true,
+      get: () => cur, set: v => { if (v && /^3\./.test(v.version || '')) cur = v; } });
+    guarded = true;
   } catch (e) {}
 }
 function restorePdfjsGlobal() { if (PJ && window.pdfjsLib !== PJ) window.pdfjsLib = PJ; }
@@ -263,7 +267,8 @@ async function toolEdit() {
   const say = msgBox(body);
   dropZone(body, { accept: '.pdf,application/pdf', label: 'PDF 파일 하나를 고르세요' }, async ([f]) => {
     if (!isPdf(f)) return say('PDF 파일만 고칠 수 있습니다.', true);
-    if (opening || S) return; // 여는 도중 두 번째 파일을 고르면 무시(화면이 두 벌 생기던 문제)
+    if (opening) return say('앞 파일을 여는 중입니다. 다 열린 뒤 다른 파일은 목록으로 돌아가 다시 고르세요.'); // 화면이 두 벌 생기던 문제
+    if (S) return;
     opening = true; say('여는 중…');
     try { await start(f); } catch (e) { S = null; say('열지 못했습니다: ' + korErr(e), true); } finally { opening = false; }
   });
@@ -780,7 +785,7 @@ async function toolConvert() {
     const out = body.querySelector('[data-out]').value;
     let conv;
     const ac = new AbortController(); onCleanup(() => ac.abort());
-    await pdfjs().catch(() => {}); // 우리 pdf.js 를 먼저 붙잡아 두어야 변환 뒤 되돌릴 수 있다
+    await pdfjs().catch(() => {}); lockPdfjsGlobal(true); // 우리 pdf.js 를 먼저 붙잡고 전역을 지킨다
     try { conv = await import(ZZOOM_CONVERT); } catch (e) { return say('변환 엔진을 불러오지 못했습니다: ' + korErr(e), true); }
     const { PDFDocument } = await need('pdflib');
     const merged = out === 'pdf-one' ? await PDFDocument.create() : null;
