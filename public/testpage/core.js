@@ -40,17 +40,17 @@
   function decorateTabs(){
     var box = document.getElementById('mainTabs'); if(!box) return;
     var wraps = [].slice.call(box.querySelectorAll(':scope > .main-tab-wrap'));
-    // renderTabs 가 innerHTML 을 새로 쓰면 묶음 제목이 사라진다 → 그때만 다시 묶는다
-    if(!wraps.length || box.querySelector(':scope > .tp-group')) { iconsOnly(wraps); return; }
-    var byId = {}, rest = [];
-    wraps.forEach(function(w){ var id = tabIdOf(w); w.dataset.tab = id || ''; if(id && id.indexOf('link:') !== 0 && findGroup(id) >= 0) byId[id] = w; else rest.push(w); });
+    // 관리 모드에서는 묶지 않고 저장된 순서 그대로 보여 준다(◀▶ 순서 바꾸기가 바로 보이게).
+    // renderTabs 가 innerHTML 을 새로 쓰면 묶음 제목이 사라진다 → 그때만 다시 묶는다.
+    if(!wraps.length || box.querySelector(':scope > .tp-group') || document.body.classList.contains('admin-mode')) { iconsOnly(wraps); return; }
+    // 묶음 안에서도 저장된 탭 순서(renderTabs 가 그린 순서)를 지킨다
+    var buckets = GROUPS.map(function(){ return []; }), rest = [];
+    wraps.forEach(function(w){ var id = tabIdOf(w); w.dataset.tab = id || ''; var gi = id && id.indexOf('link:') !== 0 ? findGroup(id) : -1; if(gi >= 0) buckets[gi].push(w); else rest.push(w); });
     var add = box.querySelector(':scope > .tab-add-btn');
-    box.querySelectorAll(':scope > .tp-group').forEach(function(g){ g.remove(); });
-    GROUPS.forEach(function(g){
-      var items = g[1].map(function(id){ return byId[id]; }).filter(Boolean);
-      if(!items.length) return;
+    GROUPS.forEach(function(g, i){
+      if(!buckets[i].length) return;
       box.insertAdjacentHTML('beforeend', '<div class="tp-group">' + g[0] + '</div>');
-      items.forEach(function(w){ box.appendChild(w); });
+      buckets[i].forEach(function(w){ box.appendChild(w); });
     });
     if(rest.length){ box.insertAdjacentHTML('beforeend', '<div class="tp-group">내 탭</div>'); rest.forEach(function(w){ box.appendChild(w); }); }
     if(add) box.appendChild(add);
@@ -85,6 +85,7 @@
       var inner = header.querySelector('.header-inner');
       var bar = document.createElement('div'); bar.className = 'tp-topbar';
       if(date) bar.appendChild(date);
+      var bgb = header.querySelector('.header-bg-btn'); if(bgb) bar.appendChild(bgb); // 관리 모드 '배경 변경'이 검색 칸을 덮지 않게
       inner.appendChild(bar); inner.appendChild(search); header.after(info);
     } else {
       // 위쪽 막대: [로고] [통합 검색] [날짜·관리·서버현황·로그아웃] / 메뉴 막대 / 학교 정보 줄(+글씨 크기)
@@ -93,6 +94,7 @@
       header.after(tabs); tabs.after(info);
       // 글씨 크기·사용법은 머리 오른쪽 단추들 앞에, 오늘 날짜는 학교 정보 띠 맨 앞에
       if(fs) right.insertBefore(fs, right.firstChild);
+      var bgb2 = header.querySelector('.header-bg-btn'); if(bgb2) right.appendChild(bgb2);
       // 주의: 시연본 스크립트가 '.school-info-inner > span' 순서로 실제 학교 정보를 가상 정보로 바꾼다.
       // 날짜(span)를 그 바로 아래에 넣으면 순서가 밀려 실제 주소가 남으므로 div 로 감싸 넣는다.
       var infoInner = info.querySelector('.school-info-inner');

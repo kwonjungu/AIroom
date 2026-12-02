@@ -22,3 +22,14 @@
 #tpBadge button{border:0;background:#3a3a3c;color:#fff;border-radius:999px;width:24px;height:24px;cursor:pointer;font-size:13px;margin-left:4px}
 @media print{#tpBadge,.tp-side{display:none!important}body{padding-left:0!important}}
 .tab-move-btn{border-radius:6px!important}
+/* 관리 모드 '배경 변경'은 머리 막대 안에 제자리로 */
+body.admin-mode .header-bg-btn{position:static!important;display:inline-flex!important;background:#fff!important;color:var(--ink)!important;border:1px dashed var(--hairline-strong)!important;border-radius:8px!important;font-size:13px!important;padding:7px 11px!important}
+/* 휴대폰: 교무실 홈 그림 띠는 글을 위, 그림을 아래로 */
+@media(max-width:640px){
+  .tp-hero{flex-direction:column;align-items:flex-start;padding:20px 20px 0;min-height:0}
+  .tp-hero img{height:110px;align-self:flex-end}
+  .tp-hero b{white-space:nowrap}
+  #tpBadge{right:8px;bottom:8px;font-size:12px;padding:4px 4px 4px 8px}
+  #tpBadge>span:not(.tp-ic){display:none}
+  #tpBadge a{padding:3px 7px;white-space:nowrap}
+}

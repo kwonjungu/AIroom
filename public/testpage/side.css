@@ -51,3 +51,12 @@
   .tp-side-foot .font-size-label{margin-right:4px}
   .tp-side-foot .btn-admin,.tp-side-foot .btn-server-status{padding:7px 6px!important;white-space:nowrap!important}
 }
+/* 관리 모드: 순서 단추·지우기 단추가 사이드바 안에 보이게 */
+@media(min-width:900px){
+  body.admin-mode .tp-side .main-tab-wrap{align-items:center;gap:2px}
+  body.admin-mode .tp-side .main-tab{flex:1;min-width:0}
+  body.admin-mode .tp-side .tab-move-btns{display:flex!important;flex-direction:row!important;order:2;margin:0!important}
+  .tp-side .tab-delete-btn{position:static!important;order:3;margin:0 0 0 2px!important;width:22px!important;height:22px!important;font-size:12px!important}
+  /* 메뉴가 더 있으면 아래쪽에 그림자로 알려 줌 */
+  .tp-side .main-tabs-wrapper{background:linear-gradient(var(--side-bg,#fbfbfd) 30%,transparent) center top/100% 24px no-repeat local,linear-gradient(transparent,var(--side-bg,#fbfbfd) 70%) center bottom/100% 24px no-repeat local,radial-gradient(farthest-side at 50% 100%,rgba(0,0,0,.16),transparent) center bottom/100% 10px no-repeat scroll}
+}

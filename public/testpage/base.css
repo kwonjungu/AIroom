@@ -28,7 +28,10 @@ h1,h2,h3,h4,.print-header h2,.auth-box h2,.header-title h1,.header-title .header
 .header-title h1{font-size:28px!important;font-weight:800!important;letter-spacing:-.8px!important;color:var(--ink)!important}
 .header-title .header-subtitle{font-size:13px!important;font-weight:500!important;color:var(--muted)!important;margin-top:2px!important}
 .header-date{font-size:13px!important;color:var(--body-c)!important;border:0!important;background:var(--surface-soft)!important;border-radius:8px!important;padding:7px 12px!important}
-.btn-admin,.btn-server-status{border-radius:8px!important;border:1px solid var(--hairline-strong)!important;background:#fff!important;color:var(--ink)!important;font-size:13px!important;font-weight:600!important;padding:8px 13px!important;display:inline-flex!important;align-items:center}
+.btn-admin,.btn-server-status{border-radius:8px!important;border:1px solid var(--hairline-strong)!important;background:#fff!important;color:var(--ink)!important;font-size:13px!important;font-weight:600!important;padding:8px 13px!important;align-items:center}
+.btn-admin{display:inline-flex!important}
+.btn-server-status{display:none!important}
+body.admin-mode .btn-server-status{display:inline-flex!important} /* 지금 화면처럼 관리 모드에서만 */
 .btn-admin:hover,.btn-server-status:hover{background:var(--surface-soft)!important}
 .font-size-selector{gap:4px}
 .font-size-label{font-size:13px!important;color:var(--body-c)!important;font-weight:600!important}
