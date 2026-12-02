@@ -1,0 +1,8 @@
+/* 시안 1 — 밝은 사이드바, 모서리 10px, 주색 #0066cc */
+:root{--side-w:248px;--radius:10px}
+.tp-side{background:#fbfbfd}
+.tp-side .main-tab{color:#3a3a3c!important}
+.tp-side .main-tab:hover{background:#ececf0!important}
+.tp-side .main-tab.active{background:#e8f1fb!important;color:#0052a3!important;font-weight:700!important}
+.tp-side .main-tab.active .tp-ic{color:#0052a3!important}
+.school-icon{color:#0066cc}

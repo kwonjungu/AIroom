@@ -1,0 +1,24 @@
+/* 시안 공통 추가 */
+/* 월중행사 날짜 칸 한 줄 */
+.list-table td.col-date{white-space:nowrap!important;font-variant-numeric:tabular-nums;font-size:13px!important}
+.list-table .col-date{width:112px!important}
+
+/* 메뉴 묶음 제목 (#6e6e73 = 흰 바탕 대비 4.8:1) */
+.tp-group{font-size:13px;font-weight:700;color:#6e6e73;letter-spacing:.2px}
+
+/* 교무실 홈 그림 띠 */
+.tp-hero{display:flex;align-items:center;justify-content:space-between;gap:16px;background:#0060c8;color:#fff;border-radius:var(--radius);overflow:hidden;margin-bottom:18px;min-height:150px;padding-left:28px}
+.tp-hero b{display:block;font-size:22px;font-weight:800;letter-spacing:-.4px}
+.tp-hero span{display:block;font-size:14px;opacity:.92;margin-top:6px}
+.tp-hero img{height:150px;width:auto;display:block}
+
+/* 시안 고르기 띠 */
+#tpBadge{position:fixed;right:16px;bottom:16px;z-index:9998;background:#1d1d1f;color:#fff;border-radius:999px;padding:6px 6px 6px 12px;font-size:13px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.2);display:flex;gap:4px;align-items:center}
+#tpBadge span{margin-right:6px}
+#tpBadge a{color:#d1d1d6;text-decoration:none;padding:4px 9px;border-radius:999px}
+#tpBadge a.on{background:#fff;color:#1d1d1f}
+#tpBadge a:hover{color:#fff}
+#tpBadge a.on:hover{color:#1d1d1f}
+#tpBadge button{border:0;background:#3a3a3c;color:#fff;border-radius:999px;width:24px;height:24px;cursor:pointer;font-size:13px;margin-left:4px}
+@media print{#tpBadge,.tp-side{display:none!important}body{padding-left:0!important}}
+.tab-move-btn{border-radius:6px!important}

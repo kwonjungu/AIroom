@@ -1,0 +1,53 @@
+/* 시안 2 — 위쪽 메뉴 막대, 직각에 가까운 모서리, 공문서 같은 표 */
+:root{--radius:3px;--radius-sm:2px;--radius-input:2px}
+.header{border-bottom:0!important}
+.header-inner{max-width:1240px!important;padding:12px 28px!important}
+@media(min-width:900px){
+  .header-inner{display:grid!important;grid-template-columns:auto 1fr auto;column-gap:24px;align-items:center}
+  .header-left{flex-direction:row!important;text-align:left!important;gap:10px!important}
+  .header-right{position:static!important}
+  .header-inner .global-search-wrap{max-width:560px;width:100%;margin:0!important;padding:0!important;justify-self:center}
+}
+.school-icon{color:#0a3d7a}
+.header-title h1{font-size:22px!important}
+.header-title .header-subtitle{display:none}
+/* 메뉴 막대: 진한 남색 띠, 묶음은 세로줄로 구분 */
+.main-tabs-wrapper{max-width:none!important;margin:0!important;padding:0!important;background:#0a3d7a;border:0!important;overflow-x:auto}
+.main-tabs{max-width:1240px!important;margin:0 auto!important;padding:0 20px!important;border:0!important;flex-wrap:wrap!important;gap:0!important;align-items:stretch}
+.main-tab{color:#e3eefb!important;border-radius:0!important;padding:12px 12px!important;border-bottom:3px solid transparent!important;margin:0!important}
+.main-tab .tp-ic{color:#9cc3ec!important}
+.main-tab:hover{background:rgba(255,255,255,.08)!important;color:#fff!important}
+.main-tab.active{color:#fff!important;font-weight:700!important;border-bottom:3px solid #ffb020!important;background:rgba(255,255,255,.06)!important}
+.main-tab.active .tp-ic{color:#fff!important}
+.tab-link-arrow{color:#9cc3ec!important}
+.tp-group{display:flex;align-items:center;color:#9cc3ec;font-size:13px;padding:0 8px 0 14px;margin-left:8px;border-left:1px solid rgba(255,255,255,.25)}
+.main-tabs>.tp-group:first-child{display:none}
+.tab-add-btn{color:#e3eefb!important;background:transparent!important;border:0!important}
+/* 학교 정보 줄: 얇은 띠 + 오른쪽 글씨 크기 */
+.school-info{max-width:none!important;padding:0!important;margin:0!important;background:#f5f5f7!important;border-radius:0!important;border-bottom:1px solid #d1d1d6!important}
+.school-info-inner{max-width:1240px;margin:0 auto;background:transparent!important;border-radius:0!important;padding:9px 28px!important;gap:16px!important}
+.school-info-inner .font-size-selector{position:static!important;margin-left:auto}
+.school-links{max-width:1240px;margin:0 auto}
+.page,footer{max-width:1240px!important}
+.page{padding:22px 28px 60px!important}
+/* 공문서 표: 위 굵은 선, 머리 칸 옅은 회색 */
+.list-table,.schedule-table{border-radius:0!important;border:0!important;border-top:2px solid #1d1d1f!important}
+.list-table th,.schedule-table th{background:#f2f2f4!important;color:#1d1d1f!important}
+.list-table td,.list-table th{border-color:#d1d1d6!important}
+.schedule-view-tabs{border-radius:3px!important}
+.schedule-view-tab{border-radius:2px!important}
+.tp-hero{border-radius:0}
+@media(max-width:899px){
+  .header-inner{display:flex!important;flex-direction:column}
+  .header-right{flex-wrap:wrap!important;justify-content:center!important;position:static!important;gap:6px!important}
+  .main-tabs{flex-wrap:nowrap!important}
+  .tp-group{display:none!important}
+  .school-info-inner .font-size-selector{margin-left:0}
+}
+/* 머리 오른쪽: 사용법·글씨 크기 + 관리·서버현황·로그아웃 */
+.header-right{gap:8px!important}
+.header-right .font-size-selector{position:static!important;margin-right:8px;padding-right:12px;border-right:1px solid #d1d1d6}
+.school-info-inner .header-date{background:#fff!important;border:1px solid #d1d1d6!important;border-radius:2px!important;padding:3px 10px!important}
+.btn-admin,.btn-server-status,.header-date,.font-size-btn{border-radius:2px!important}
+@media(max-width:1180px) and (min-width:900px){.header-inner{grid-template-columns:auto 1fr!important}.header-right{grid-column:1/-1;justify-content:flex-end}}
+@media(max-width:899px){.header-right .font-size-selector{border-right:0;margin:0;padding:0;flex-basis:100%;justify-content:center}}

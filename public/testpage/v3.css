@@ -1,0 +1,22 @@
+/* 시안 3 — 어두운 좁은 사이드바, 본문은 밝게 */
+:root{--side-w:236px;--radius:8px}
+.tp-side{background:#1d1d1f;border-right:0!important;color:#f5f5f7}
+.school-icon{color:#0a84ff}
+.tp-side .header-title h1{color:#fff!important}
+.tp-side .header-title .header-subtitle{color:#aeaeb2!important}
+.tp-side .tp-group{color:#a1a1a6}
+.tp-side .main-tab{color:#e5e5ea!important}
+.tp-side .main-tab .tp-ic{color:#a1a1a6!important}
+.tp-side .main-tab:hover{background:#2c2c2e!important;color:#fff!important}
+.tp-side .main-tab.active{background:#0066cc!important;color:#fff!important;font-weight:700!important}
+.tp-side .main-tab.active .tp-ic{color:#fff!important}
+.tp-side .tab-link-arrow{color:#a1a1a6!important}
+.tp-side-foot{border-top-color:#3a3a3c!important}
+.tp-side-foot .font-size-label{color:#e5e5ea!important}
+.tp-side-foot .font-size-selector>button:first-child{color:#64b5ff!important}
+.tp-side-foot .font-size-btn{background:#2c2c2e!important;color:#f5f5f7!important;border-color:#48484a!important}
+.tp-side-foot .font-size-btn.active{background:#fff!important;color:#1d1d1f!important}
+.tp-side-foot .btn-admin,.tp-side-foot .btn-server-status{background:#2c2c2e!important;color:#f5f5f7!important;border-color:#48484a!important}
+.tp-side .tab-add-btn{background:transparent!important;color:#e5e5ea!important;border:1px dashed #636366!important}
+.tp-side .main-tabs-wrapper::-webkit-scrollbar{width:8px}
+.tp-side .main-tabs-wrapper::-webkit-scrollbar-thumb{background:#3a3a3c;border-radius:8px}

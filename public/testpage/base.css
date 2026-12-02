@@ -104,29 +104,3 @@ h1,h2,h3,h4,.print-header h2,.auth-box h2,.header-title h1,.header-title .header
 .auth-btn{border-radius:10px!important;background:var(--primary)!important;height:48px}
 .auth-footer{font-size:13px!important;color:#555558!important}
 @media(max-width:720px){.auth-box{grid-template-columns:1fr}.auth-box .tp-auth-art{min-height:200px;grid-row:auto}.auth-box>*:not(.tp-auth-art){grid-column:1;margin-left:24px!important;margin-right:24px!important}.auth-box h2{margin-top:24px!important}}
-
-/* ── 시험판 안내 띠 ── */
-#tpBadge{position:fixed;right:16px;bottom:16px;z-index:9998;background:#1d1d1f;color:#fff;border-radius:999px;padding:8px 14px;font-size:13px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.2);display:flex;gap:8px;align-items:center}
-#tpBadge a{color:#9cc7ff}
-
-/* 인쇄: 화면 디자인 층은 인쇄에 안 섞이게 */
-@media print{#tpBadge{display:none!important}}
-
-/* ── 머리 배치: 넓은 화면은 3칸(글씨 | 로고·이름 | 날짜·단추)으로 겹침 없이 ── */
-@media(min-width:900px){
-  .header-inner{max-width:1200px!important;display:grid!important;grid-template-columns:1fr auto 1fr;align-items:center;column-gap:20px}
-  .font-size-selector{position:static!important;justify-self:start}
-  .header-left{flex-direction:row!important;text-align:left!important;justify-self:center}
-  .header-right{position:static!important;justify-self:end;flex-wrap:nowrap}
-}
-/* 월중행사 날짜 칸은 한 줄로 */
-.list-table td.col-date{white-space:nowrap!important;font-variant-numeric:tabular-nums;font-size:13px!important}
-.list-table .col-date{width:112px!important}
-/* 시험판 안내는 왼쪽 아래 작게, 닫을 수 있게 */
-#tpBadge{right:auto!important;left:16px!important;bottom:16px!important;padding:6px 6px 6px 12px!important}
-#tpBadge button{border:0;background:#3a3a3c;color:#fff;border-radius:999px;width:24px;height:24px;cursor:pointer;font-size:13px;line-height:1}
-@media(max-width:899px){
-  .header-right{flex-wrap:wrap!important;justify-content:center!important;gap:6px!important}
-  .header-date{flex-basis:100%;text-align:center}
-  .btn-admin,.btn-server-status{white-space:nowrap!important;padding:7px 11px!important}
-}

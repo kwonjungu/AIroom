@@ -1,0 +1,53 @@
+/* 시안 1·3 공통: 왼쪽 사이드바 배치 */
+@media(min-width:900px){
+  body{padding-left:var(--side-w)}
+  .tp-side{position:fixed;left:0;top:0;bottom:0;width:var(--side-w);display:flex;flex-direction:column;z-index:200;border-right:1px solid var(--border)}
+  .tp-side .header-left{flex-direction:row!important;align-items:center;gap:10px!important;text-align:left!important;padding:20px 18px 14px}
+  .tp-side .school-icon svg{width:34px!important;height:34px!important}
+  .tp-side .header-title h1{font-size:21px!important;line-height:1.1}
+  .tp-side .header-title .header-subtitle{font-size:13px!important}
+  .tp-side .main-tabs-wrapper{flex:1;overflow-y:auto;max-width:none!important;margin:0!important;padding:4px 10px 12px!important;border:0!important}
+  .tp-side .main-tabs{display:flex!important;flex-direction:column!important;flex-wrap:nowrap!important;gap:1px!important;padding:0!important;max-width:none!important;border:0!important;margin:0!important;min-width:0!important}
+  .tp-side .main-tab-wrap{display:flex!important;width:100%}
+  .tp-side .main-tab{width:100%;justify-content:flex-start;border:0!important;border-radius:8px!important;padding:9px 10px!important;font-size:14px!important;margin:0!important;white-space:normal!important;text-align:left}
+  .tp-side .main-tab.active{border:0!important}
+  .tp-side .tab-move-btns{display:none}
+  body.admin-mode .tp-side .tab-move-btns{display:flex;flex-direction:column}
+  .tp-side .tp-group{padding:14px 10px 5px}
+  .tp-side .tab-add-btn{margin:8px 0 0;border-radius:8px!important;width:100%}
+  .tp-side-foot{border-top:1px solid var(--border);padding:12px 14px 14px;display:flex;flex-direction:column;gap:10px}
+  .tp-side-foot .font-size-selector{position:static!important;flex-wrap:wrap;gap:4px!important}
+  .tp-side-foot .font-size-selector>button:first-child{margin-right:auto!important;padding-left:0!important}
+  .tp-side-foot .header-right{position:static!important;display:grid!important;grid-template-columns:1fr 1fr;gap:6px!important}
+  .tp-side-foot .header-right>*{justify-content:center;width:100%}
+  .tp-side-foot .header-right .btn-admin:last-child{grid-column:1/-1}
+  /* 본문 위 머리 막대 */
+  .header{border-bottom:1px solid var(--border)!important}
+  .header-inner{max-width:1200px!important;display:flex!important;justify-content:space-between!important;gap:16px;padding:14px 32px!important}
+  .tp-topbar{display:flex;align-items:center;gap:10px}
+  .header-inner .global-search-wrap{flex:1;max-width:560px;margin:0!important;padding:0!important}
+  .school-info,.page,footer{max-width:1200px!important}
+  .school-info{margin:14px auto 0!important;padding:0 32px!important;background:transparent!important}
+  .school-info-inner{border-radius:12px!important}
+  .page{padding:20px 32px 60px!important}
+}
+@media(max-width:899px){
+  .tp-side .header-left{padding:14px 0 6px}
+  .tp-side .tp-group{display:none}
+  .tp-side-foot{display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 0}
+  .tp-side-foot .font-size-selector{position:static!important}
+  .tp-side-foot .header-right{flex-wrap:wrap!important;justify-content:center!important;position:static!important;gap:6px!important}
+  .tp-side-foot .btn-admin,.tp-side-foot .btn-server-status{white-space:nowrap!important}
+  .tp-side .main-tabs-wrapper{overflow-x:auto}
+  .tp-side .main-tabs{flex-wrap:nowrap!important}
+  .tp-topbar{justify-content:center}
+}
+/* 사이드바 아래칸을 줄여 메뉴가 더 보이게 */
+@media(min-width:900px){
+  .tp-side-foot{gap:8px;padding:10px 12px 12px}
+  .tp-side-foot .font-size-selector{flex-wrap:wrap!important;row-gap:6px!important}
+  .tp-side-foot .font-size-selector>button:first-child{flex-basis:100%;text-align:left;margin:0!important;padding:2px 0!important}
+  .tp-side-foot .font-size-btn{min-width:30px!important;height:30px;padding:0!important}
+  .tp-side-foot .font-size-label{margin-right:4px}
+  .tp-side-foot .btn-admin,.tp-side-foot .btn-server-status{padding:7px 6px!important;white-space:nowrap!important}
+}
