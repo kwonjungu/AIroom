@@ -53,6 +53,14 @@ async function pdfjs() {
   if (!PJ.GlobalWorkerOptions.workerSrc) PJ.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
   return PJ;
 }
+// 변환하는 동안 window.pdfjsLib 에 다른 판이 써지지 않게 막는다(그 사이 연수 챙김이 등이 전역을 써도 3.11 을 받게)
+function lockPdfjsGlobal(on) {
+  if (!PJ) return;
+  try {
+    if (on) Object.defineProperty(window, 'pdfjsLib', { configurable: true, enumerable: true, get: () => PJ, set: () => {} });
+    else Object.defineProperty(window, 'pdfjsLib', { configurable: true, enumerable: true, writable: true, value: PJ });
+  } catch (e) {}
+}
 function restorePdfjsGlobal() { if (PJ && window.pdfjsLib !== PJ) window.pdfjsLib = PJ; }
 async function openPdf(bytes) {
   const lib = await pdfjs();
@@ -296,7 +304,7 @@ async function toolEdit() {
     if (e.key === 'Delete' && S.sel && inTool && !tg.isContentEditable && !/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)) { S.edits = S.edits.filter(x => x !== S.sel); S.sel = null; draw(); }
   }
   const HINT = {
-    fix: '<b>글자 고치기</b>: 고칠 글줄을 누르면 그 줄이 흰색으로 덮이고, 같은 자리에 고칠 수 있는 글상자가 생깁니다. 글을 고친 뒤 빈 곳을 누르세요.',
+    fix: '<b>글자 고치기</b>: 고칠 글줄을 누르면 그 줄이 흰색으로 덮이고, 같은 자리에 고칠 수 있는 글상자가 생깁니다. 글을 고친 뒤 빈 곳을 누르세요. <b>알아 둘 점</b>: 원래 글은 흰색 아래에 남아 있어 복사·검색하거나 워드·엑셀로 바꾸면 옛 글도 함께 나옵니다.',
     add: '<b>글자 넣기</b>: 글자를 넣을 곳을 누르고 바로 입력하세요. 파란 점을 끌면 옮겨집니다.',
     cover: '<b>가리기</b>: 지울 곳을 마우스로 끌어 네모를 그리면 흰색으로 가려집니다. <b>주의</b>: 가린 글자는 눈에만 안 보일 뿐 PDF 안에 남아 있어 복사하면 나옵니다. 개인정보를 지울 때는 쓰지 마세요.',
   };
@@ -419,7 +427,7 @@ async function toolEdit() {
       }
       const out = await doc.save();
       save(new Blob([out], { type: 'application/pdf' }), baseName(S.name) + '_고침.pdf');
-      say('저장했습니다. 내려받은 파일을 열어 확인해 주세요.');
+      say('저장했습니다. 내려받은 파일을 열어 확인해 주세요. 원래 글은 흰색 아래에 남아 있어 복사하면 함께 나옵니다.');
     } catch (e) { say('저장하지 못했습니다: ' + korErr(e), true); }
   }
 }
@@ -556,10 +564,11 @@ async function toolWord() {
   pdfOnePicker(body, say, s => { src = s; go.disabled = false; });
   go.onclick = async () => {
     go.disabled = true;
+    const S0 = src, T0 = typeof tables === 'undefined' ? null : tables; // 바꾸는 동안 새 파일을 골라도 이 작업은 처음 파일로 끝낸다
     try {
       const withImg = body.querySelector('[data-img]').checked, br = body.querySelector('[data-br]').checked;
       const parts = [], media = [];
-      await forPages(src.doc, say, async (page, p) => {
+      await forPages(S0.doc, say, async (page, p) => {
         const { lines } = await pageLines(page);
         if (p > 1 && br) parts.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
         const bodyFs = median(lines.flatMap(l => Array(Math.min(20, Math.ceil(l.text.length / 10))).fill(l.fs)));
@@ -585,7 +594,7 @@ async function toolWord() {
       });
       say('파일을 만드는 중…');
       const blob = await buildDocx(parts.join(''), media);
-      save(blob, baseName(src.name) + '.docx'); say('워드 파일을 만들었습니다. 열어서 확인해 주세요.');
+      save(blob, baseName(S0.name) + '.docx'); say('워드 파일을 만들었습니다. 열어서 확인해 주세요.');
     } catch (e) { say('바꾸지 못했습니다: ' + korErr(e), true); }
     go.disabled = false;
   };
@@ -652,15 +661,16 @@ async function toolExcel() {
   });
   go.onclick = async () => {
     go.disabled = true;
+    const S0 = src, T0 = typeof tables === 'undefined' ? null : tables; // 바꾸는 동안 새 파일을 골라도 이 작업은 처음 파일로 끝낸다
     try {
       const ExcelJS = await need('exceljs'); const wb = new ExcelJS.Workbook();
       const one = body.querySelector('[data-mode]').value === 'one';
       const put = (ws, rows) => { for (const r of rows) ws.addRow(Array.from({ length: r.length }, (_, i) => cellValue(r[i]))); };
-      if (one) { const ws = wb.addWorksheet('PDF'); tables.forEach((t, i) => { if (i) ws.addRow([]); ws.addRow([`${i + 1}쪽`]).font = { bold: true, color: { argb: 'FF6E6E73' } }; put(ws, t); }); }
-      else tables.forEach((t, i) => put(wb.addWorksheet(`${i + 1}쪽`), t));
+      if (one) { const ws = wb.addWorksheet('PDF'); T0.forEach((t, i) => { if (i) ws.addRow([]); ws.addRow([`${i + 1}쪽`]).font = { bold: true, color: { argb: 'FF6E6E73' } }; put(ws, t); }); }
+      else T0.forEach((t, i) => put(wb.addWorksheet(`${i + 1}쪽`), t));
       wb.eachSheet(ws => ws.columns.forEach(col => { let m = 6; col.eachCell({ includeEmpty: false }, c => { m = Math.max(m, Math.min(60, String(c.value ?? '').length * 1.7 + 2)); }); col.width = m; }));
       const buf = await wb.xlsx.writeBuffer();
-      save(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), baseName(src.name) + '.xlsx');
+      save(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), baseName(S0.name) + '.xlsx');
       say('엑셀 파일을 만들었습니다.');
     } catch (e) { say('바꾸지 못했습니다: ' + korErr(e), true); }
     go.disabled = false;
@@ -676,14 +686,15 @@ async function toolPpt() {
   pdfOnePicker(body, say, s => { src = s; go.disabled = false; });
   go.onclick = async () => {
     go.disabled = true;
+    const S0 = src, T0 = typeof tables === 'undefined' ? null : tables; // 바꾸는 동안 새 파일을 골라도 이 작업은 처음 파일로 끝낸다
     try {
       const Pptx = await need('pptx'); const pres = new Pptx(); const mode = body.querySelector('[data-mode]').value;
       let anyText = false;
-      const first = (await src.doc.getPage(1)).getViewport({ scale: 1 });
+      const first = (await S0.doc.getPage(1)).getViewport({ scale: 1 });
       const LW = first.width / 72, LH = first.height / 72;
       pres.defineLayout({ name: 'PDF', width: LW, height: LH }); pres.layout = 'PDF';
-      await forPages(src.doc, say, async page => {
-        const { lines, rotation } = await pageLines(page, mode === 'img' ? page.rotate : undefined);
+      await forPages(S0.doc, say, async page => {
+        const L = await pageLines(page), lines = L.lines, rotation = mode === 'img' ? (page.rotate || 0) : L.rotation;
         if (lines.length) anyText = true;
         const v = page.getViewport({ scale: 1, rotation }), k = Math.min(LW / (v.width / 72), LH / (v.height / 72));
         const ox = (LW - v.width / 72 * k) / 2, oy = (LH - v.height / 72 * k) / 2;
@@ -700,7 +711,7 @@ async function toolPpt() {
       });
       say('파일을 만드는 중…');
       const blob = await pres.write({ outputType: 'blob' });
-      save(blob, baseName(src.name) + '.pptx');
+      save(blob, baseName(S0.name) + '.pptx');
       say(!anyText && mode !== 'img' ? '글자가 없는 PDF(스캔본)라 글상자 대신 쪽 그림으로 넣었습니다.' : '파워포인트 파일을 만들었습니다.');
     } catch (e) { say('바꾸지 못했습니다: ' + korErr(e), true); }
     go.disabled = false;
@@ -716,7 +727,7 @@ async function toolConvert() {
   body.insertAdjacentHTML('beforeend', `<div class="ot-files"></div>
     <div class="ot-bar"><select class="ot-sel" data-out><option value="pdf-one">PDF 하나로 합치기</option><option value="pdf-each">파일마다 PDF</option><option value="png">그림(PNG)</option><option value="jpg">그림(JPG)</option></select>
     <button class="ot-btn" data-clear>목록 비우기</button><span style="flex:1"></span><button class="ot-btn pri" data-go>변환하기</button></div>
-    <div class="ot-note">처음 한글 파일을 바꿀 때는 변환 엔진(약 28MB)을 받느라 시간이 조금 걸립니다. 한 번 받으면 다음부터 빠릅니다. 한글 문서는 Noto 글꼴로 다시 그리므로 원본과 줄바꿈이 조금 다를 수 있습니다. 옛 형식 .ppt 는 파워포인트에서 .pptx 로 저장한 뒤 올려 주세요. 파일 하나는 50MB, 200쪽까지 바꿀 수 있습니다.</div>`);
+    <div class="ot-note">PDF로 바꾸면 쪽마다 그림으로 들어가므로 결과 PDF에서는 글자를 고르거나 워드·엑셀로 바꿀 수 없습니다. 처음 한글 파일을 바꿀 때는 변환 엔진(약 28MB)을 받느라 시간이 조금 걸립니다. 한 번 받으면 다음부터 빠릅니다. 한글 문서는 Noto 글꼴로 다시 그리므로 원본과 줄바꿈이 조금 다를 수 있습니다. 옛 형식 .ppt 는 파워포인트에서 .pptx 로 저장한 뒤 올려 주세요. 파일 하나는 50MB, 200쪽까지 바꿀 수 있습니다.</div>`);
   const list = body.querySelector('.ot-files');
   function paint() {
     list.innerHTML = files.map((x, i) => `<div class="ot-file"><span class="nm">${esc(x.f.name)}</span><span class="st ${x.cls}">${esc(x.st)}</span><button class="ot-btn" data-rm="${i}" style="padding:3px 9px">✕</button></div>`).join('');
@@ -739,8 +750,9 @@ async function toolConvert() {
       x.st = '변환 중…'; x.cls = ''; paint();
       try {
         let r;
+        lockPdfjsGlobal(true);
         try { r = await conv.convert(x.f, { signal: ac.signal, onProgress: p => { x.st = p.message || `${p.done}/${p.total}`; paint(); } }); }
-        finally { restorePdfjsGlobal(); }
+        finally { lockPdfjsGlobal(false); restorePdfjsGlobal(); }
         if (out.startsWith('pdf')) {
           const doc = merged || await PDFDocument.create();
           for (const pg of r.pages) await addImagePage(doc, pg.blob);
