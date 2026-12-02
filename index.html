@@ -1074,6 +1074,17 @@
         .auth-error{color:var(--m-red);font-size:13px;margin-top:12px;min-height:20px;}
         .auth-footer{font-size:13px;font-weight:300;color:var(--muted);margin-top:24px;}
     </style>
+    <script>
+    // 문서 도구(PDF 고치기·쪽 관리·워드/엑셀/PPT 변환·한글 변환기) — public/lib/officetools.js 하나에 있다(두 SPA 공통).
+    // GitHub Pages 미러는 레포 루트가 /AIroom/ 하위라 경로를 host별로 고른다(codocs 로더와 같은 이유).
+    window.otOpen=function(t){
+        var p=location.hostname.endsWith('github.io')
+            ?(location.pathname.indexOf('/public/')>=0?'lib/officetools.js':'public/lib/officetools.js')
+            :'/lib/officetools.js';
+        import(new URL(p,location.href).href).then(function(m){m.open(t);})
+            .catch(function(e){alert('문서 도구를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.\n('+(e&&e.message||e)+')');});
+    };
+    </script>
 </head>
 <body>
     <!-- 인증 게이트 -->
@@ -1463,6 +1474,37 @@
                     <div class="pdf-tool-icon" style="background:#00acc1;">📸</div>
                     <h3>사진 스캔</h3><p>사진을 스캔한 것처럼 깔끔하게 변환합니다. 자동 보정!</p>
                     <div class="card-top-bar" style="position:absolute;top:0;left:0;right:0;height:4px;background:#00acc1;border-radius:14px 14px 0 0;opacity:0;transition:opacity .25s;"></div>
+                </div>
+                <div class="ot-section-title" style="grid-column:1/-1;margin-top:10px;font-size:15px;font-weight:800;">📂 문서 도구 <span style="font-size:13px;font-weight:400;color:var(--text-light);">PDF 고치기, 쪽 관리, 워드와 엑셀과 파워포인트로 바꾸기, 한글 변환. 파일은 내 컴퓨터 안에서만 처리합니다.</span></div>
+                <div class="pdf-tool-card" onclick="otOpen('edit')">
+                    <div class="pdf-tool-icon" style="background:#0066cc;">✏️</div>
+                    <h3>PDF 글자 고치기</h3><p>PDF 쪽 위의 글자를 눌러 바로 고치고, 글자를 넣고, 지울 곳을 가립니다.</p>
+                    <div class="card-top-bar" style="position:absolute;top:0;left:0;right:0;height:4px;background:#0066cc;border-radius:14px 14px 0 0;opacity:0;transition:opacity .25s;"></div>
+                </div>
+                <div class="pdf-tool-card" onclick="otOpen('pages')">
+                    <div class="pdf-tool-icon" style="background:#0066cc;">🗂️</div>
+                    <h3>쪽 관리</h3><p>여러 PDF와 그림의 쪽을 끌어서 순서를 바꾸고, 돌리고, 지우고, 빈 쪽을 넣습니다.</p>
+                    <div class="card-top-bar" style="position:absolute;top:0;left:0;right:0;height:4px;background:#0066cc;border-radius:14px 14px 0 0;opacity:0;transition:opacity .25s;"></div>
+                </div>
+                <div class="pdf-tool-card" onclick="otOpen('toword')">
+                    <div class="pdf-tool-icon" style="background:#2b579a;">📝</div>
+                    <h3>PDF → 워드</h3><p>PDF의 글을 문단으로 묶어 워드(.docx) 파일로 바꿉니다.</p>
+                    <div class="card-top-bar" style="position:absolute;top:0;left:0;right:0;height:4px;background:#2b579a;border-radius:14px 14px 0 0;opacity:0;transition:opacity .25s;"></div>
+                </div>
+                <div class="pdf-tool-card" onclick="otOpen('toexcel')">
+                    <div class="pdf-tool-icon" style="background:#217346;">📊</div>
+                    <h3>PDF → 엑셀</h3><p>PDF의 표를 칸에 맞춰 엑셀(.xlsx)로 바꿉니다. 숫자는 바로 계산됩니다.</p>
+                    <div class="card-top-bar" style="position:absolute;top:0;left:0;right:0;height:4px;background:#217346;border-radius:14px 14px 0 0;opacity:0;transition:opacity .25s;"></div>
+                </div>
+                <div class="pdf-tool-card" onclick="otOpen('toppt')">
+                    <div class="pdf-tool-icon" style="background:#c43e1c;">📽️</div>
+                    <h3>PDF → 파워포인트</h3><p>PDF 쪽마다 슬라이드 한 장으로. 그림 그대로 또는 고칠 수 있는 글상자로.</p>
+                    <div class="card-top-bar" style="position:absolute;top:0;left:0;right:0;height:4px;background:#c43e1c;border-radius:14px 14px 0 0;opacity:0;transition:opacity .25s;"></div>
+                </div>
+                <div class="pdf-tool-card" onclick="otOpen('convert')">
+                    <div class="pdf-tool-icon" style="background:#5e35b1;">🔁</div>
+                    <h3>문서 변환기</h3><p>한글(HWP, HWPX), 파워포인트, PDF, 그림 파일을 PDF나 그림으로 바꿉니다.</p>
+                    <div class="card-top-bar" style="position:absolute;top:0;left:0;right:0;height:4px;background:#5e35b1;border-radius:14px 14px 0 0;opacity:0;transition:opacity .25s;"></div>
                 </div>
             </div>
         </div>
