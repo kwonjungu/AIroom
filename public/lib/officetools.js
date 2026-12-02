@@ -200,6 +200,7 @@ const CSS = `
 .ot-mode-fix .ot-line:hover{background:rgba(0,102,204,.12);outline:1px solid rgba(0,102,204,.5)}
 .ot-ed{position:absolute;outline:1px dashed transparent}
 .ot-ed.sel{outline-color:#0066cc}
+.ot-ed .tx:empty::before{content:'여기에 입력';color:#a1a1a6}
 .ot-ed .tx{outline:none;white-space:pre;line-height:1.25;font-family:'OT Nanum','NanumGothic','Malgun Gothic',sans-serif;min-width:8px}
 .ot-ed .grip{touch-action:none;position:absolute;left:-14px;top:-14px;width:16px;height:16px;border-radius:50%;background:#0066cc;cursor:move;display:none}
 .ot-ed.sel .grip{display:block}
@@ -369,14 +370,20 @@ async function toolEdit() {
       tx.onpointerdown = e => e.stopPropagation();
       dragGrip(d.querySelector('.grip'), ed);
       ov.appendChild(d);
-      if (ed.focus) { delete ed.focus; setTimeout(() => { tx.focus(); const r = document.createRange(); r.selectNodeContents(tx); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }, 0); }
+      if (ed.focus) { delete ed.focus; tx.focus(); const r = document.createRange(); r.selectNodeContents(tx); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
     }
+    ov.onclick = e => {
+      if (S.mode !== 'add' || e.target !== ov) return;
+      const rc = ov.getBoundingClientRect(), x = (e.clientX - rc.left) / k, y = (e.clientY - rc.top) / k;
+      const size = +body.querySelector('[data-size]').value;
+      const ed = { page: S.p, type: 'text', x, y: y - size * 0.6, text: '', size, color: body.querySelector('[data-color]').value, focus: true };
+      S.edits.push(ed); S.sel = ed; paint(ov); syncTools();
+    };
     ov.onpointerdown = e => {
       const rc = ov.getBoundingClientRect(), x = (e.clientX - rc.left) / k, y = (e.clientY - rc.top) / k;
       if (S.mode === 'add') {
-        const size = +body.querySelector('[data-size]').value;
-        const ed = { page: S.p, type: 'text', x, y: y - size * 0.6, text: '글자 입력', size, color: body.querySelector('[data-color]').value, focus: true };
-        S.edits.push(ed); S.sel = ed; paint(ov); syncTools();
+        // 글상자는 click(손가락을 뗄 때)에서 만든다 — 휴대폰은 사용자 동작 안에서 바로 focus 해야 자판·커서가 그 칸으로 간다
+        return;
       } else if (S.mode === 'cover') {
         const ed = { page: S.p, type: 'cover', cover: { x, y, w: 0, h: 0 } }; S.edits.push(ed); S.sel = ed;
         const mv = ev => { const x2 = (ev.clientX - rc.left) / k, y2 = (ev.clientY - rc.top) / k;
@@ -411,7 +418,7 @@ async function toolEdit() {
   async function saveEdits() {
     if (savingEd) return; // 저장을 두 번 눌러도 한 번만
     savingEd = true; const sb = body.querySelector('[data-save]'); sb.disabled = true;
-    try { await saveEdits2(); } finally { savingEd = false; sb.disabled = false; }
+    try { await saveEdits2(); } finally { setTimeout(() => { savingEd = false; sb.disabled = false; }, 1500); } // 저장 직후 잇따라 누른 것도 막는다
   }
   async function saveEdits2() {
     if (!S.edits.length) return say('고친 것이 없습니다.', true);
