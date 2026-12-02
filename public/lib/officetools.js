@@ -343,7 +343,9 @@ async function toolEdit() {
     if (S.mode === 'fix') for (const l of S.lines[S.p] || []) {
       const d = document.createElement('div'); d.className = 'ot-line';
       const hh = Math.max(l.h * k, 18); Object.assign(d.style, { left: l.x * k + 'px', top: (l.y * k - (hh - l.h * k) / 2) + 'px', width: Math.max(4, (l.x2 - l.x)) * k + 'px', height: hh + 'px' });
-      d.onpointerdown = e => { e.stopPropagation(); fixLine(l); };
+      // 누르는 순간이 아니라 '클릭'(손가락을 떼고, 화면을 밀지 않았을 때)에만 고침을 만든다 — 휴대폰에서 화면을 밀다가 고침이 생기지 않게
+      d.onpointerdown = e => e.stopPropagation();
+      d.onclick = e => { e.stopPropagation(); if (S.mode === 'fix') fixLine(l); };
       ov.appendChild(d);
     }
     for (const ed of S.edits.filter(x => x.page === S.p)) {
@@ -506,8 +508,14 @@ async function toolPages() {
         const from = S.items.findIndex(x => x.id === dragId), m = S.items.splice(from, 1)[0]; S.items.splice(S.items.indexOf(it) + (from < S.items.indexOf(it) + 1 ? 1 : 0), 0, m); paint(); };
     });
   }
+  let saving = false;
   async function saveOut(items, suffix) {
+    if (saving) return;
     if (!items.length) return say('저장할 쪽이 없습니다.', true);
+    saving = true; body.querySelectorAll('[data-save],[data-savesel]').forEach(b => b.disabled = true);
+    try { await saveOut2(items, suffix); } finally { saving = false; body.querySelectorAll('[data-save],[data-savesel]').forEach(b => b.disabled = false); }
+  }
+  async function saveOut2(items, suffix) {
     say('저장하는 중…');
     try {
       const { PDFDocument, degrees } = await need('pdflib');
@@ -561,9 +569,11 @@ async function toolWord() {
   body.insertAdjacentHTML('beforeend', `<div class="ot-bar"><label><input type="checkbox" data-img> 쪽 그림도 함께 넣기</label>
     <label><input type="checkbox" data-br checked> 쪽마다 새 쪽에서 시작</label><span style="flex:1"></span><button class="ot-btn pri" data-go disabled>워드로 바꾸기</button></div>`);
   let src = null; const go = body.querySelector('[data-go]');
-  pdfOnePicker(body, say, s => { src = s; go.disabled = false; });
+  pdfOnePicker(body, say, s => { src = s; if (!go.dataset.busy) go.disabled = false; });
   go.onclick = async () => {
+    if (go.dataset.busy) return;
     go.disabled = true;
+    go.dataset.busy = '1';
     const S0 = src, T0 = typeof tables === 'undefined' ? null : tables; // 바꾸는 동안 새 파일을 골라도 이 작업은 처음 파일로 끝낸다
     try {
       const withImg = body.querySelector('[data-img]').checked, br = body.querySelector('[data-br]').checked;
@@ -596,7 +606,7 @@ async function toolWord() {
       const blob = await buildDocx(parts.join(''), media);
       save(blob, baseName(S0.name) + '.docx'); say('워드 파일을 만들었습니다. 열어서 확인해 주세요.');
     } catch (e) { say('바꾸지 못했습니다: ' + korErr(e), true); }
-    go.disabled = false;
+    delete go.dataset.busy; go.disabled = !src;
   };
 }
 function docxPara(text, { bold, sz, color, heading } = {}) {
@@ -657,10 +667,12 @@ async function toolExcel() {
     const t = tables.find(x => x.length) || [];
     body.querySelector('[data-prevwrap]').innerHTML = t.length ? `<div style="font-size:13px;color:#555558;margin-top:6px">미리 보기(첫 표 20줄)</div><div class="ot-prev"><table>${t.slice(0, 20).map(r => `<tr>${Array.from({ length: Math.max(...t.slice(0, 20).map(x => x.length)) }, (_, i) => `<td>${esc(r[i] ?? '')}</td>`).join('')}</tr>`).join('')}</table></div>` : '';
     say(t.length ? `${s.name} · ${s.doc.numPages}쪽, 표를 읽었습니다.` : '글자가 없는 PDF(스캔본)라 표로 바꿀 수 없습니다.', !t.length);
-    go.disabled = !t.length;
+    if (!go.dataset.busy) go.disabled = !t.length;
   });
   go.onclick = async () => {
+    if (go.dataset.busy) return;
     go.disabled = true;
+    go.dataset.busy = '1';
     const S0 = src, T0 = typeof tables === 'undefined' ? null : tables; // 바꾸는 동안 새 파일을 골라도 이 작업은 처음 파일로 끝낸다
     try {
       const ExcelJS = await need('exceljs'); const wb = new ExcelJS.Workbook();
@@ -673,7 +685,7 @@ async function toolExcel() {
       save(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), baseName(S0.name) + '.xlsx');
       say('엑셀 파일을 만들었습니다.');
     } catch (e) { say('바꾸지 못했습니다: ' + korErr(e), true); }
-    go.disabled = false;
+    delete go.dataset.busy; go.disabled = !src;
   };
 }
 
@@ -683,9 +695,11 @@ async function toolPpt() {
   body.insertAdjacentHTML('beforeend', `<div class="ot-bar"><select class="ot-sel" data-mode><option value="img">모양 그대로(그림)</option><option value="text">고칠 수 있게(글상자)</option><option value="both">그림 위에 글상자</option></select>
     <span style="flex:1"></span><button class="ot-btn pri" data-go disabled>파워포인트로 바꾸기</button></div>`);
   let src = null; const go = body.querySelector('[data-go]');
-  pdfOnePicker(body, say, s => { src = s; go.disabled = false; });
+  pdfOnePicker(body, say, s => { src = s; if (!go.dataset.busy) go.disabled = false; });
   go.onclick = async () => {
+    if (go.dataset.busy) return;
     go.disabled = true;
+    go.dataset.busy = '1';
     const S0 = src, T0 = typeof tables === 'undefined' ? null : tables; // 바꾸는 동안 새 파일을 골라도 이 작업은 처음 파일로 끝낸다
     try {
       const Pptx = await need('pptx'); const pres = new Pptx(); const mode = body.querySelector('[data-mode]').value;
@@ -714,7 +728,7 @@ async function toolPpt() {
       save(blob, baseName(S0.name) + '.pptx');
       say(!anyText && mode !== 'img' ? '글자가 없는 PDF(스캔본)라 글상자 대신 쪽 그림으로 넣었습니다.' : '파워포인트 파일을 만들었습니다.');
     } catch (e) { say('바꾸지 못했습니다: ' + korErr(e), true); }
-    go.disabled = false;
+    delete go.dataset.busy; go.disabled = !src;
   };
 }
 
@@ -730,19 +744,27 @@ async function toolConvert() {
     <div class="ot-note">PDF로 바꾸면 쪽마다 그림으로 들어가므로 결과 PDF에서는 글자를 고르거나 워드·엑셀로 바꿀 수 없습니다. 처음 한글 파일을 바꿀 때는 변환 엔진(약 28MB)을 받느라 시간이 조금 걸립니다. 한 번 받으면 다음부터 빠릅니다. 한글 문서는 Noto 글꼴로 다시 그리므로 원본과 줄바꿈이 조금 다를 수 있습니다. 옛 형식 .ppt 는 파워포인트에서 .pptx 로 저장한 뒤 올려 주세요. 파일 하나는 50MB, 200쪽까지 바꿀 수 있습니다.</div>`);
   const list = body.querySelector('.ot-files');
   function paint() {
-    list.innerHTML = files.map((x, i) => `<div class="ot-file"><span class="nm">${esc(x.f.name)}</span><span class="st ${x.cls}">${esc(x.st)}</span><button class="ot-btn" data-rm="${i}" style="padding:3px 9px">✕</button></div>`).join('');
-    list.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { files.splice(+b.dataset.rm, 1); paint(); });
+    // 변환하는 동안에는 빼기(✕)·목록 비우기를 막는다(돌고 있는 목록이 바뀌면 결과가 틀어진다)
+    list.innerHTML = files.map((x, i) => `<div class="ot-file"><span class="nm">${esc(x.f.name)}</span><span class="st ${x.cls}">${esc(x.st)}</span>${running ? '' : `<button class="ot-btn" data-rm="${i}" style="padding:3px 9px;min-width:36px" title="빼기">✕</button>`}</div>`).join('');
+    list.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { if (running) return; files.splice(+b.dataset.rm, 1); paint(); });
+    body.querySelector('[data-clear]').disabled = running;
   }
-  body.querySelector('[data-clear]').onclick = () => { files.length = 0; paint(); say(''); };
+  let running = false;
+  body.querySelector('[data-clear]').onclick = () => { if (running) return; files.length = 0; paint(); say(''); };
   const go = body.querySelector('[data-go]');
   go.onclick = async () => {
     if (!files.length) return say('먼저 바꿀 파일을 올리세요.', true);
-    go.disabled = true; say('');
+    if (running) return;
+    go.disabled = true; say(''); running = true;
+    const batch = files.slice(); // 누른 순간의 목록만 바꾼다(그 뒤에 올린 파일은 다음 변환에서)
+    try { await runBatch(batch); } finally { running = false; go.disabled = false; paint(); }
+  };
+  async function runBatch(files) {
     const out = body.querySelector('[data-out]').value;
     let conv;
     const ac = new AbortController(); onCleanup(() => ac.abort());
     await pdfjs().catch(() => {}); // 우리 pdf.js 를 먼저 붙잡아 두어야 변환 뒤 되돌릴 수 있다
-    try { conv = await import(ZZOOM_CONVERT); } catch (e) { go.disabled = false; return say('변환 엔진을 불러오지 못했습니다: ' + korErr(e), true); }
+    try { conv = await import(ZZOOM_CONVERT); } catch (e) { return say('변환 엔진을 불러오지 못했습니다: ' + korErr(e), true); }
     const { PDFDocument } = await need('pdflib');
     const merged = out === 'pdf-one' ? await PDFDocument.create() : null;
     const zipFiles = []; let okCount = 0;
@@ -782,8 +804,7 @@ async function toolConvert() {
       }
       say(okCount ? `${okCount}개 파일을 바꿨습니다.` : '바꾼 파일이 없습니다.', !okCount);
     } catch (e) { say('저장하지 못했습니다: ' + korErr(e), true); }
-    go.disabled = false;
-  };
+  }
 }
 async function blobToCanvas(blob) {
   const bmp = await createImageBitmap(blob);
