@@ -38,11 +38,22 @@ async function need(name) {
   await loadScript(LIB[name]);
   return { jszip: window.JSZip, pdflib: window.PDFLib, exceljs: window.ExcelJS, pptx: window.PptxGenJS, fontkit: window.fontkit }[name];
 }
+// pdf.js 3.11 을 우리 것으로 붙잡아 둔다. 문서 변환기(쭘 엔진)가 pdf.js 6.5 를 불러오면 window.pdfjsLib 를 덮어쓰므로
+// 전역을 그때그때 읽지 않고, 변환이 끝나면 전역도 3.11 로 되돌린다(기존 PDF 도구·연수 챙김이도 같은 전역을 쓴다).
+let PJ = null;
 async function pdfjs() {
-  if (!window.pdfjsLib) await loadScript(PDFJS + 'pdf.min.js');
-  window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
-  return window.pdfjsLib;
+  if (PJ) return PJ;
+  const ok = l => l && /^3\./.test(l.version || '') && l.GlobalWorkerOptions;
+  if (!ok(window.pdfjsLib)) {
+    const keep = window.pdfjsLib;
+    await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = PDFJS + 'pdf.min.js'; sc.onload = res; sc.onerror = () => rej(new Error('불러오지 못함: pdf.js')); document.head.appendChild(sc); });
+    if (!ok(window.pdfjsLib)) { window.pdfjsLib = keep; throw new Error('불러오지 못함: pdf.js'); }
+  }
+  PJ = window.pdfjsLib;
+  if (!PJ.GlobalWorkerOptions.workerSrc) PJ.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
+  return PJ;
 }
+function restorePdfjsGlobal() { if (PJ && window.pdfjsLib !== PJ) window.pdfjsLib = PJ; }
 async function openPdf(bytes) {
   const lib = await pdfjs();
   // pdf.js 는 넘긴 버퍼를 일꾼에게 넘겨 비우므로 늘 복사본을 준다
@@ -205,7 +216,8 @@ const CSS = `
 .ot-prev table{border-collapse:collapse;font-size:13px;width:100%}
 .ot-prev td{border:1px solid #e5e5ea;padding:4px 6px;white-space:nowrap}
 .ot-prev tr:first-child td{background:#f5f5f7;font-weight:600}
-@media(max-width:700px){.ot{padding:14px}.ot-pages{grid-template-columns:repeat(2,1fr)}}
+.ot-pg{min-width:0}.ot-nav{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+@media(max-width:700px){.ot{padding:14px}.ot-pages{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ot-pg .bt{flex-wrap:wrap}.ot-pg .bt button{flex:1 0 30%;min-height:34px;font-size:15px}.ot-btn{min-height:36px}}
 `;
 function frame(title, desc) {
   runCleanup();
@@ -242,7 +254,7 @@ async function toolEdit() {
   dropZone(body, { accept: '.pdf,application/pdf', label: 'PDF 파일 하나를 고르세요' }, async ([f]) => {
     if (!isPdf(f)) return say('PDF 파일만 고칠 수 있습니다.', true);
     say('여는 중…');
-    try { await start(f); say(''); } catch (e) { say('열지 못했습니다: ' + korErr(e), true); }
+    try { await start(f); } catch (e) { say('열지 못했습니다: ' + korErr(e), true); }
   });
   fontBytes().catch(() => {});
   let S = null;
@@ -259,7 +271,7 @@ async function toolEdit() {
         <label style="font-size:13px">색 <input type="color" data-color value="#000000" style="width:34px;height:30px;border:1px solid #d1d1d6;border-radius:6px;padding:1px"></label>
         <button class="ot-btn" data-del>고친 것 지우기</button>
         <span style="flex:1"></span>
-        <button class="ot-btn" data-prev>◀</button><span data-pn style="font-size:13px;min-width:60px;text-align:center"></span><button class="ot-btn" data-next>▶</button>
+        <span class="ot-nav"><button class="ot-btn" data-prev>◀</button><span data-pn style="font-size:13px;min-width:60px;text-align:center"></span><button class="ot-btn" data-next>▶</button></span>
         <button class="ot-btn pri" data-save>저장하기</button>
       </div>
       <div class="ot-note" data-hint></div>
@@ -279,7 +291,9 @@ async function toolEdit() {
   }
   function onKey(e) {
     if (!S || !document.body.contains(body)) return document.removeEventListener('keydown', onKey);
-    if (e.key === 'Delete' && S.sel && !(e.target.isContentEditable)) { S.edits = S.edits.filter(x => x !== S.sel); S.sel = null; draw(); }
+    if (body.offsetParent === null) return; // 다른 탭으로 옮겨 안 보일 때
+    const tg = e.target, inTool = tg === document.body || body.contains(tg);
+    if (e.key === 'Delete' && S.sel && inTool && !tg.isContentEditable && !/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)) { S.edits = S.edits.filter(x => x !== S.sel); S.sel = null; draw(); }
   }
   const HINT = {
     fix: '<b>글자 고치기</b>: 고칠 글줄을 누르면 그 줄이 흰색으로 덮이고, 같은 자리에 고칠 수 있는 글상자가 생깁니다. 글을 고친 뒤 빈 곳을 누르세요.',
@@ -299,7 +313,7 @@ async function toolEdit() {
     const R = S.rot[S.p];
     const v1 = page.getViewport({ scale: 1, rotation: R });
     const wrapW = Math.min(body.clientWidth - 40, 1000);
-    S.scale = Math.max(0.6, Math.min(2, wrapW / v1.width));
+    S.scale = Math.max(0.35, Math.min(2, wrapW / v1.width));
     const vp = page.getViewport({ scale: S.scale, rotation: R });
     const st = body.querySelector('.ot-stage'), cv = st.querySelector('canvas'), ov = st.querySelector('.ot-ov');
     const dpr = window.devicePixelRatio || 1;
@@ -441,7 +455,7 @@ async function toolPages() {
         let bytes, doc;
         if (!isPdf(f) && !/^image\//.test(f.type)) { bad.push(`${f.name}(PDF나 그림이 아님)`); continue; }
         try { bytes = isPdf(f) ? await readBytes(f) : await imageToPdf(f); doc = await openPdf(bytes); }
-        catch (e) { bad.push(`${f.name}(열 수 없는 파일)`); continue; }
+        catch (e) { bad.push(`${f.name}(${/password/i.test(String(e && e.message)) ? "암호가 걸린 PDF" : "열 수 없는 파일"})`); continue; }
         const si = S.srcs.push({ name: f.name, bytes, doc }) - 1;
         onCleanup(() => { try { doc.destroy(); } catch (e) {} });
         for (let p = 1; p <= doc.numPages; p++) {
@@ -520,9 +534,12 @@ async function imageToPdf(file) {
 
 // ───────────────────────── 3~5. PDF → 워드·엑셀·파워포인트 ─────────────────────────
 function pdfOnePicker(body, say, onReady) {
+  let gen = 0; // 앞 파일을 읽는 도중에 새 파일을 고르면 앞 결과는 버린다
   dropZone(body, { accept: '.pdf,application/pdf', label: 'PDF 파일 하나를 고르세요' }, async ([f]) => {
     if (!isPdf(f)) return say('PDF 파일만 바꿀 수 있습니다.', true);
-    try { say('여는 중…'); const bytes = await readBytes(f); const doc = await openPdf(bytes); onCleanup(() => { try { doc.destroy(); } catch (e) {} }); say(`${f.name} · ${doc.numPages}쪽`); onReady({ name: f.name, bytes, doc }); }
+    const my = ++gen;
+    try { say('여는 중…'); const bytes = await readBytes(f); const doc = await openPdf(bytes); onCleanup(() => { try { doc.destroy(); } catch (e) {} });
+      if (my !== gen) return; say(`${f.name} · ${doc.numPages}쪽`); onReady({ name: f.name, bytes, doc, isCurrent: () => my === gen }); }
     catch (e) { say('열지 못했습니다: ' + korErr(e), true); }
   });
 }
@@ -623,8 +640,11 @@ async function toolExcel() {
     <span style="flex:1"></span><button class="ot-btn pri" data-go disabled>엑셀로 바꾸기</button></div><div data-prevwrap></div>`);
   let src = null, tables = null; const go = body.querySelector('[data-go]');
   pdfOnePicker(body, say, async s => {
-    src = s; tables = [];
-    await forPages(s.doc, say, async page => { tables.push(tableOf((await pageLines(page)).lines)); });
+    src = null; tables = null; go.disabled = true;
+    const tb = [];
+    await forPages(s.doc, say, async page => { if (s.isCurrent()) tb.push(tableOf((await pageLines(page)).lines)); });
+    if (!s.isCurrent()) return;
+    src = s; tables = tb;
     const t = tables.find(x => x.length) || [];
     body.querySelector('[data-prevwrap]').innerHTML = t.length ? `<div style="font-size:13px;color:#555558;margin-top:6px">미리 보기(첫 표 20줄)</div><div class="ot-prev"><table>${t.slice(0, 20).map(r => `<tr>${Array.from({ length: Math.max(...t.slice(0, 20).map(x => x.length)) }, (_, i) => `<td>${esc(r[i] ?? '')}</td>`).join('')}</tr>`).join('')}</table></div>` : '';
     say(t.length ? `${s.name} · ${s.doc.numPages}쪽, 표를 읽었습니다.` : '글자가 없는 PDF(스캔본)라 표로 바꿀 수 없습니다.', !t.length);
@@ -709,6 +729,8 @@ async function toolConvert() {
     go.disabled = true; say('');
     const out = body.querySelector('[data-out]').value;
     let conv;
+    const ac = new AbortController(); onCleanup(() => ac.abort());
+    await pdfjs().catch(() => {}); // 우리 pdf.js 를 먼저 붙잡아 두어야 변환 뒤 되돌릴 수 있다
     try { conv = await import(ZZOOM_CONVERT); } catch (e) { go.disabled = false; return say('변환 엔진을 불러오지 못했습니다: ' + korErr(e), true); }
     const { PDFDocument } = await need('pdflib');
     const merged = out === 'pdf-one' ? await PDFDocument.create() : null;
@@ -716,7 +738,9 @@ async function toolConvert() {
     for (const x of files) {
       x.st = '변환 중…'; x.cls = ''; paint();
       try {
-        const r = await conv.convert(x.f, { onProgress: p => { x.st = p.message || `${p.done}/${p.total}`; paint(); } });
+        let r;
+        try { r = await conv.convert(x.f, { signal: ac.signal, onProgress: p => { x.st = p.message || `${p.done}/${p.total}`; paint(); } }); }
+        finally { restorePdfjsGlobal(); }
         if (out.startsWith('pdf')) {
           const doc = merged || await PDFDocument.create();
           for (const pg of r.pages) await addImagePage(doc, pg.blob);
@@ -733,7 +757,10 @@ async function toolConvert() {
         x.st = `완료, ${r.pages.length}쪽${r.warnings && r.warnings.length ? ' (알림: ' + r.warnings.join(' / ').slice(0, 120) + ')' : ''}`; x.cls = 'ok'; okCount++;
       } catch (e) { x.st = e && e.message ? e.message : '변환하지 못했습니다'; x.cls = 'err'; }
       paint();
+      if (ac.signal.aborted) break;
     }
+    restorePdfjsGlobal();
+    if (ac.signal.aborted || !document.body.contains(body)) return; // 도구를 닫았으면 내려받지 않는다
     try {
       if (merged && merged.getPageCount()) save(new Blob([await merged.save()], { type: 'application/pdf' }), (files.length === 1 ? baseName(files[0].f.name) : '변환_합친_문서') + '.pdf');
       else if (zipFiles.length === 1) save(new Blob([zipFiles[0].data], { type: zipFiles[0].name.endsWith('.pdf') ? 'application/pdf' : 'image/' + (out === 'png' ? 'png' : 'jpeg') }), zipFiles[0].name);
