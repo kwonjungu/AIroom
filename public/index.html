@@ -8198,7 +8198,7 @@ async function renderPdfPreview(){
     grid.innerHTML='<div style="text-align:center;padding:20px;color:var(--text-light);">미리보기 생성 중...</div>';
     const f=pdfToolFiles[0];
     try{
-        const pdf=await pdfjsLib.getDocument({data:new Uint8Array(f.data)}).promise;
+        const pdf=await pdfjsLib.getDocument({data:new Uint8Array(f.data.slice(0))}).promise;
         pdfPreviewPdfRef=pdf;
         const numPages=pdf.numPages;
         const lazy=numPages>=50;
@@ -8406,7 +8406,7 @@ async function pdfCompress(){
     const src=await PDFLib.PDFDocument.load(pdfToolFiles[0].data,{ignoreEncryption:true});
     // 이미지 품질 조정으로 압축
     const scale=level==='high'?0.5:level==='medium'?0.7:0.85;
-    const pdf=await pdfjsLib.getDocument({data:new Uint8Array(pdfToolFiles[0].data)}).promise;
+    const pdf=await pdfjsLib.getDocument({data:new Uint8Array(pdfToolFiles[0].data.slice(0))}).promise;
     const newDoc=await PDFLib.PDFDocument.create();
     for(let p=1;p<=pdf.numPages;p++){
         pdfShowProgress(10+75*(p/pdf.numPages),'페이지 '+p+'/'+pdf.numPages+' 압축 중...');
@@ -8479,7 +8479,7 @@ async function pdfImg2Pdf(){
 async function pdfPdf2Img(){
     const format=document.getElementById('pdfImgFormat')?.value||'jpeg';
     const scale=parseFloat(document.getElementById('pdfImgScale')?.value||'2');
-    const pdf=await pdfjsLib.getDocument({data:new Uint8Array(pdfToolFiles[0].data)}).promise;
+    const pdf=await pdfjsLib.getDocument({data:new Uint8Array(pdfToolFiles[0].data.slice(0))}).promise;
     // 메모리 사전 경고: 모든 페이지 blob을 누적하므로 큰 PDF는 OOM 위험 (특히 모바일)
     const numPages=pdf.numPages;
     // 대략적 추정: A4 한 페이지가 scale=2일 때 ~2MB, scale=3일 때 ~4.5MB (JPEG)
