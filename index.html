@@ -8274,7 +8274,7 @@ async function addPdfFiles(files){
         if(file.name.toLowerCase().endsWith('.pdf')){
             try{const doc=await PDFLib.PDFDocument.load(ab,{ignoreEncryption:true});pageCount=doc.getPageCount();}catch(e){pageCount=0;}
         }
-        if(!tool.multi){pdfToolFiles=[];}
+        if(!tool.multi){pdfToolFiles=[];pdfSelectedPages=new Set();pdfPageRotations={};} // 파일을 바꾸면 앞 파일의 쪽 선택·회전을 버린다
         pdfToolFiles.push({name:file.name,size:file.size,data:ab,pageCount,type:file.type});
     }
     renderPdfFiles();
@@ -8289,6 +8289,7 @@ function renderPdfFiles(){
     if(result)result.className='pdf-result';
     if(pdfToolFiles.length===0){
         list.innerHTML='';bar.style.display='none';
+        const dz0=document.getElementById('pdfDropzone');if(dz0)dz0.style.display=''; // 파일을 빼면 다시 넣을 곳을 보인다
         const grid=document.getElementById('pdfPreviewGrid');if(grid)grid.innerHTML='';
         return;
     }
