@@ -55,6 +55,20 @@ function fontBytes() {
     .catch(e => { fontBytesP = null; throw e; });
   return fontBytesP;
 }
+// 라이브러리 오류(영어)를 교사가 알아볼 말로
+function korErr(e) {
+  const m = String((e && (e.detail || e.message)) || e || '');
+  if (/password/i.test(m)) return '암호가 걸린 PDF입니다. 암호를 푼 뒤 다시 올려 주세요.';
+  if (/Invalid PDF|PDF header|xref|structure|Missing PDF|Failed to parse/i.test(m)) return 'PDF 파일이 아니거나 손상된 파일입니다.';
+  if (/decod|image/i.test(m) && !/[가-힣]/.test(m)) return '그림 파일을 읽을 수 없습니다.';
+  if (/fetch|network|불러오지 못함|Failed to load|import/i.test(m)) return '필요한 구성 요소를 받지 못했습니다. 인터넷 연결을 확인해 주세요.';
+  if (/[가-힣]/.test(m)) return m;
+  return '알 수 없는 문제가 생겼습니다(' + m.slice(0, 80) + ')';
+}
+// 도구를 닫거나 다른 도구로 바꿀 때 정리할 일(키 감시 해제, PDF 문서 해제)
+let cleanups = [];
+function onCleanup(fn) { cleanups.push(fn); }
+function runCleanup() { const c = cleanups; cleanups = []; for (const fn of c) try { fn(); } catch (e) {} }
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const xesc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
 const baseName = n => String(n || '문서').replace(/\.[^.]+$/, '');
@@ -64,9 +78,10 @@ function save(blob, name) {
 }
 const readBytes = f => f.arrayBuffer().then(b => new Uint8Array(b));
 function canvasBlob(c, type = 'image/jpeg', q = 0.9) { return new Promise(r => c.toBlob(r, type, q)); }
-async function renderPage(page, width) {
-  const v1 = page.getViewport({ scale: 1 });
-  const vp = page.getViewport({ scale: width / v1.width });
+async function renderPage(page, width, rotation) {
+  const r = rotation == null ? page.rotate : rotation;
+  const v1 = page.getViewport({ scale: 1, rotation: r });
+  const vp = page.getViewport({ scale: width / v1.width, rotation: r });
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   await page.render({ canvasContext: g, viewport: vp }).promise;
@@ -74,9 +89,24 @@ async function renderPage(page, width) {
 }
 
 // 글자 조각 → 줄 → (칸, 문단). 좌표는 scale 1 화면 좌표(위가 0), 단위는 pt.
-async function pageLines(page) {
+// 글자가 가로로 읽히는 보기 방향(0/90/180/270). 쪽에 /Rotate 가 걸려 있어도 글이 눕지 않게 고른다.
+async function textRotation(page) {
   const lib = await pdfjs();
-  const vp = page.getViewport({ scale: 1 });
+  const vp0 = page.getViewport({ scale: 1, rotation: 0 });
+  const cnt = {};
+  for (const it of (await page.getTextContent()).items) {
+    if (!it.str || !it.str.trim()) continue;
+    const t = lib.Util.transform(vp0.transform, it.transform);
+    const a = ((Math.round(Math.atan2(t[1], t[0]) / (Math.PI / 2)) % 4) + 4) % 4;
+    const r = (360 - a * 90) % 360; cnt[r] = (cnt[r] || 0) + it.str.length;
+  }
+  const best = Object.entries(cnt).sort((x, y) => y[1] - x[1])[0];
+  return best ? +best[0] : (page.rotate || 0);
+}
+async function pageLines(page, rotation) {
+  const lib = await pdfjs();
+  const rot = rotation == null ? await textRotation(page) : rotation;
+  const vp = page.getViewport({ scale: 1, rotation: rot });
   const tc = await page.getTextContent();
   const items = [];
   for (const it of tc.items) {
@@ -110,7 +140,7 @@ async function pageLines(page) {
     l.x = l.items[0].x; l.x2 = prevEnd; l.y = l.base - l.fs * 0.88; l.h = l.fs * 1.12;
   }
   lines.sort((a, b) => a.y - b.y || a.x - b.x);
-  return { lines, width: vp.width, height: vp.height };
+  return { lines, width: vp.width, height: vp.height, rotation: rot };
 }
 function median(a) { if (!a.length) return 10; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }
 function paragraphs(lines) {
@@ -143,7 +173,8 @@ const CSS = `
 .ot-sel{border:1px solid #d1d1d6;border-radius:8px;padding:7px 9px;font-size:13px;background:#fff}
 .ot-msg{font-size:13px;color:#3a3a3c;min-height:20px}.ot-msg.err{color:#c4161c}
 .ot-note{font-size:13px;color:#555558;background:#f5f5f7;border-radius:10px;padding:10px 12px;line-height:1.6;margin-top:10px}
-.ot-stage{position:relative;margin:0 auto;box-shadow:0 2px 12px rgba(0,0,0,.12);background:#fff;touch-action:none}
+.ot-stage{position:relative;margin:0 auto;box-shadow:0 2px 12px rgba(0,0,0,.12);background:#fff}
+.ot-mode-add,.ot-mode-cover{touch-action:none}
 .ot-stage canvas{display:block}
 .ot-ov{position:absolute;inset:0}
 .ot-line{position:absolute;border-radius:2px;cursor:text}
@@ -177,12 +208,13 @@ const CSS = `
 @media(max-width:700px){.ot{padding:14px}.ot-pages{grid-template-columns:repeat(2,1fr)}}
 `;
 function frame(title, desc) {
+  runCleanup();
   if (!document.getElementById('otCss')) { const s = document.createElement('style'); s.id = 'otCss'; s.textContent = CSS; document.head.appendChild(s); }
   const main = document.getElementById('pdfToolsMain'); if (main) main.style.display = 'none';
   const ws = document.getElementById('pdfToolsWorkspace');
   ws.innerHTML = `<div class="ot"><div class="ot-head"><button class="ot-back" data-back>← PDF 도구 목록</button><h2>${esc(title)}</h2></div>
     <p class="ot-desc">${desc}</p><div class="ot-body"></div></div>`;
-  ws.querySelector('[data-back]').onclick = () => { if (typeof window.closePdfTool === 'function') window.closePdfTool(); else { ws.innerHTML = ''; if (main) main.style.display = ''; } };
+  ws.querySelector('[data-back]').onclick = () => { runCleanup(); if (typeof window.closePdfTool === 'function') window.closePdfTool(); else { ws.innerHTML = ''; if (main) main.style.display = ''; } };
   ws.scrollIntoView({ block: 'start', behavior: 'smooth' });
   return ws.querySelector('.ot-body');
 }
@@ -210,14 +242,14 @@ async function toolEdit() {
   dropZone(body, { accept: '.pdf,application/pdf', label: 'PDF 파일 하나를 고르세요' }, async ([f]) => {
     if (!isPdf(f)) return say('PDF 파일만 고칠 수 있습니다.', true);
     say('여는 중…');
-    try { await start(f); say(''); } catch (e) { say('열지 못했습니다: ' + (e.message || e), true); }
+    try { await start(f); say(''); } catch (e) { say('열지 못했습니다: ' + korErr(e), true); }
   });
   fontBytes().catch(() => {});
   let S = null;
   async function start(f) {
     const bytes = await readBytes(f);
     const doc = await openPdf(bytes);
-    S = { name: f.name, bytes, doc, n: doc.numPages, p: 1, mode: 'fix', edits: [], sel: null, lines: {} };
+    S = { name: f.name, bytes, doc, n: doc.numPages, p: 1, mode: 'fix', edits: [], sel: null, lines: {}, rot: {} };
     body.querySelector('.ot-drop').style.display = 'none';
     body.insertAdjacentHTML('beforeend', `
       <div class="ot-bar">
@@ -242,6 +274,7 @@ async function toolEdit() {
     q('[data-del]').onclick = () => { if (S.sel) { S.edits = S.edits.filter(x => x !== S.sel); S.sel = null; draw(); } };
     q('[data-save]').onclick = saveEdits;
     document.addEventListener('keydown', onKey);
+    onCleanup(() => { document.removeEventListener('keydown', onKey); try { doc.destroy(); } catch (e) {} });
     setMode('fix'); await draw();
   }
   function onKey(e) {
@@ -258,13 +291,16 @@ async function toolEdit() {
     body.querySelectorAll('[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === m));
     const st = body.querySelector('.ot-stage'); st.className = 'ot-stage ot-mode-' + m;
     body.querySelector('[data-hint]').innerHTML = HINT[m] + ' 고친 것을 고르고 <b>Delete</b> 또는 <b>고친 것 지우기</b>를 누르면 없어집니다.';
+    if (S.scale) paint(st.querySelector('.ot-ov'));
   }
   async function draw() {
     const page = await S.doc.getPage(S.p);
-    const v1 = page.getViewport({ scale: 1 });
+    if (S.rot[S.p] == null) S.rot[S.p] = await textRotation(page);
+    const R = S.rot[S.p];
+    const v1 = page.getViewport({ scale: 1, rotation: R });
     const wrapW = Math.min(body.clientWidth - 40, 1000);
     S.scale = Math.max(0.6, Math.min(2, wrapW / v1.width));
-    const vp = page.getViewport({ scale: S.scale });
+    const vp = page.getViewport({ scale: S.scale, rotation: R });
     const st = body.querySelector('.ot-stage'), cv = st.querySelector('canvas'), ov = st.querySelector('.ot-ov');
     const dpr = window.devicePixelRatio || 1;
     cv.width = Math.round(vp.width * dpr); cv.height = Math.round(vp.height * dpr);
@@ -274,8 +310,9 @@ async function toolEdit() {
     if (S.renderTask) try { S.renderTask.cancel(); } catch (e) {}
     S.renderTask = page.render({ canvasContext: g, viewport: vp });
     try { await S.renderTask.promise; } catch (e) { if (e && e.name === 'RenderingCancelledException') return; throw e; }
-    if (!S.lines[S.p]) S.lines[S.p] = (await pageLines(page)).lines;
-    S.rotate = page.rotate || 0;
+    if (!S.lines[S.p]) S.lines[S.p] = (await pageLines(page, R)).lines;
+    say(!S.lines[S.p].length ? '이 쪽에는 고칠 수 있는 글자가 없습니다(스캔본이거나 그림 쪽). 글자 넣기와 가리기는 쓸 수 있습니다.'
+      : R !== (page.rotate || 0) ? '이 쪽은 글자가 바로 읽히는 방향으로 돌려서 보여 줍니다. 저장하면 원래 방향 그대로 고쳐집니다.' : '');
     body.querySelector('[data-pn]').textContent = `${S.p} / ${S.n}쪽`;
     paint(ov);
   }
@@ -283,7 +320,7 @@ async function toolEdit() {
     const k = S.scale; ov.innerHTML = '';
     if (S.mode === 'fix') for (const l of S.lines[S.p] || []) {
       const d = document.createElement('div'); d.className = 'ot-line';
-      Object.assign(d.style, { left: l.x * k + 'px', top: l.y * k + 'px', width: Math.max(4, (l.x2 - l.x)) * k + 'px', height: l.h * k + 'px' });
+      const hh = Math.max(l.h * k, 18); Object.assign(d.style, { left: l.x * k + 'px', top: (l.y * k - (hh - l.h * k) / 2) + 'px', width: Math.max(4, (l.x2 - l.x)) * k + 'px', height: hh + 'px' });
       d.onpointerdown = e => { e.stopPropagation(); fixLine(l); };
       ov.appendChild(d);
     }
@@ -354,7 +391,7 @@ async function toolEdit() {
       const font = await doc.embedFont(await fontBytes(), { subset: false });
       const hex = c => { const n = parseInt(String(c || '#000000').slice(1), 16); return rgb((n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255); };
       for (const ed of S.edits) {
-        const pg = await S.doc.getPage(ed.page), vp = pg.getViewport({ scale: 1 }), rot = pg.rotate || 0;
+        const pg = await S.doc.getPage(ed.page), rot = S.rot[ed.page] ?? (pg.rotate || 0), vp = pg.getViewport({ scale: 1, rotation: rot });
         const page = doc.getPage(ed.page - 1);
         if (ed.cover && ed.cover.w > 0) {
           const r = ed.cover, a = vp.convertToPdfPoint(r.x, r.y), b = vp.convertToPdfPoint(r.x + r.w, r.y + r.h);
@@ -369,7 +406,7 @@ async function toolEdit() {
       const out = await doc.save();
       save(new Blob([out], { type: 'application/pdf' }), baseName(S.name) + '_고침.pdf');
       say('저장했습니다. 내려받은 파일을 열어 확인해 주세요.');
-    } catch (e) { say('저장하지 못했습니다: ' + (e.message || e), true); }
+    } catch (e) { say('저장하지 못했습니다: ' + korErr(e), true); }
   }
 }
 
@@ -398,26 +435,27 @@ async function toolPages() {
 
   async function addFiles(files) {
     say('쪽을 읽는 중…');
+    const bad = [];
     try {
       for (const f of files) {
-        let bytes;
-        if (isPdf(f)) bytes = await readBytes(f);
-        else if (/^image\//.test(f.type)) bytes = await imageToPdf(f);
-        else { say(`${f.name}: PDF나 그림만 올릴 수 있습니다.`, true); continue; }
-        const doc = await openPdf(bytes);
+        let bytes, doc;
+        if (!isPdf(f) && !/^image\//.test(f.type)) { bad.push(`${f.name}(PDF나 그림이 아님)`); continue; }
+        try { bytes = isPdf(f) ? await readBytes(f) : await imageToPdf(f); doc = await openPdf(bytes); }
+        catch (e) { bad.push(`${f.name}(열 수 없는 파일)`); continue; }
         const si = S.srcs.push({ name: f.name, bytes, doc }) - 1;
+        onCleanup(() => { try { doc.destroy(); } catch (e) {} });
         for (let p = 1; p <= doc.numPages; p++) {
           const it = { s: si, p, rot: 0, sel: false, id: Math.random(), thumb: null };
           S.items.push(it);
         }
       }
-      paint(); say('');
+      paint(); say(bad.length ? '올리지 못한 파일: ' + bad.join(', ') : '', !!bad.length);
       for (const it of S.items) if (!it.blank && !it.thumb) {
         const page = await S.srcs[it.s].doc.getPage(it.p);
         it.thumb = (await renderPage(page, 220)).toDataURL('image/jpeg', 0.8);
         const img = grid.querySelector(`[data-id="${it.id}"] img`); if (img) img.src = it.thumb;
       }
-    } catch (e) { say('읽지 못했습니다: ' + (e.message || e), true); }
+    } catch (e) { say('읽지 못했습니다: ' + korErr(e), true); }
   }
   let dragId = null;
   function paint() {
@@ -427,12 +465,15 @@ async function toolPages() {
       <div class="im">${it.blank ? '<div style="width:60%;aspect-ratio:1/1.414;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2)"></div>' : `<img src="${it.thumb || ''}" style="transform:rotate(${it.rot}deg)" alt="">`}</div>
       <div class="lb"><label style="display:flex;gap:4px;align-items:center;cursor:pointer"><input type="checkbox" data-sel ${it.sel ? 'checked' : ''}><b>${i + 1}</b></label>
         <span title="${esc(it.blank ? '빈 쪽' : S.srcs[it.s].name + ' ' + it.p + '쪽')}">${esc(it.blank ? '빈 쪽' : baseName(S.srcs[it.s].name) + ' ' + it.p + '쪽')}</span></div>
-      <div class="bt"><button data-l title="왼쪽으로 돌리기">⟲</button><button data-r title="오른쪽으로 돌리기">⟳</button><button data-dup title="복제">⧉</button><button data-x title="지우기">✕</button></div></div>`).join('');
+      <div class="bt"><button data-mb title="앞으로">◀</button><button data-mf title="뒤로">▶</button><button data-l title="왼쪽으로 돌리기">⟲</button><button data-r title="오른쪽으로 돌리기">⟳</button><button data-dup title="복제">⧉</button><button data-x title="지우기">✕</button></div></div>`).join('');
     grid.querySelectorAll('.ot-pg').forEach(el => {
       const it = S.items.find(x => String(x.id) === el.dataset.id);
       el.querySelector('[data-sel]').onchange = e => { it.sel = e.target.checked; paint(); };
       el.querySelector('[data-l]').onclick = () => { it.rot = (it.rot + 270) % 360; paint(); };
       el.querySelector('[data-r]').onclick = () => { it.rot = (it.rot + 90) % 360; paint(); };
+      const mv = d => { const i = S.items.indexOf(it), j = i + d; if (j < 0 || j >= S.items.length) return; S.items.splice(i, 1); S.items.splice(j, 0, it); paint(); };
+      el.querySelector('[data-mb]').onclick = () => mv(-1);
+      el.querySelector('[data-mf]').onclick = () => mv(1);
       el.querySelector('[data-dup]').onclick = () => { S.items.splice(S.items.indexOf(it) + 1, 0, { ...it, id: Math.random(), sel: false }); paint(); };
       el.querySelector('[data-x]').onclick = () => { S.items.splice(S.items.indexOf(it), 1); paint(); };
       el.ondragstart = () => { dragId = it.id; el.classList.add('drag'); };
@@ -448,17 +489,21 @@ async function toolPages() {
     say('저장하는 중…');
     try {
       const { PDFDocument, degrees } = await need('pdflib');
-      const out = await PDFDocument.create(), cache = {};
+      const out = await PDFDocument.create(), copied = {};
+      // 원본마다 copyPages 를 한 번만 불러 글꼴·그림 같은 자원을 한 벌만 싣는다(같은 쪽을 여러 번 써도 파일이 불지 않게)
+      for (const s of new Set(items.filter(i => !i.blank).map(i => i.s))) {
+        const src = await PDFDocument.load(S.srcs[s].bytes, { ignoreEncryption: true });
+        copied[s] = await out.copyPages(src, items.filter(i => !i.blank && i.s === s).map(i => i.p - 1));
+      }
       for (const it of items) {
         if (it.blank) { const pg = out.addPage([595.28, 841.89]); if (it.rot) pg.setRotation(degrees(it.rot)); continue; }
-        if (!cache[it.s]) cache[it.s] = await PDFDocument.load(S.srcs[it.s].bytes, { ignoreEncryption: true });
-        const [cp] = await out.copyPages(cache[it.s], [it.p - 1]);
+        const cp = copied[it.s].shift();
         cp.setRotation(degrees(((cp.getRotation().angle || 0) + it.rot) % 360));
         out.addPage(cp);
       }
       save(new Blob([await out.save()], { type: 'application/pdf' }), baseName(S.srcs[0]?.name || '문서') + suffix + '_정리.pdf');
       say(`${items.length}쪽을 저장했습니다.`);
-    } catch (e) { say('저장하지 못했습니다: ' + (e.message || e), true); }
+    } catch (e) { say('저장하지 못했습니다: ' + korErr(e), true); }
   }
 }
 async function imageToPdf(file) {
@@ -477,8 +522,8 @@ async function imageToPdf(file) {
 function pdfOnePicker(body, say, onReady) {
   dropZone(body, { accept: '.pdf,application/pdf', label: 'PDF 파일 하나를 고르세요' }, async ([f]) => {
     if (!isPdf(f)) return say('PDF 파일만 바꿀 수 있습니다.', true);
-    try { say('여는 중…'); const bytes = await readBytes(f); const doc = await openPdf(bytes); say(`${f.name} · ${doc.numPages}쪽`); onReady({ name: f.name, bytes, doc }); }
-    catch (e) { say('열지 못했습니다: ' + (e.message || e), true); }
+    try { say('여는 중…'); const bytes = await readBytes(f); const doc = await openPdf(bytes); onCleanup(() => { try { doc.destroy(); } catch (e) {} }); say(`${f.name} · ${doc.numPages}쪽`); onReady({ name: f.name, bytes, doc }); }
+    catch (e) { say('열지 못했습니다: ' + korErr(e), true); }
   });
 }
 async function forPages(doc, say, fn) {
@@ -524,7 +569,7 @@ async function toolWord() {
       say('파일을 만드는 중…');
       const blob = await buildDocx(parts.join(''), media);
       save(blob, baseName(src.name) + '.docx'); say('워드 파일을 만들었습니다. 열어서 확인해 주세요.');
-    } catch (e) { say('바꾸지 못했습니다: ' + (e.message || e), true); }
+    } catch (e) { say('바꾸지 못했습니다: ' + korErr(e), true); }
     go.disabled = false;
   };
 }
@@ -597,7 +642,7 @@ async function toolExcel() {
       const buf = await wb.xlsx.writeBuffer();
       save(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), baseName(src.name) + '.xlsx');
       say('엑셀 파일을 만들었습니다.');
-    } catch (e) { say('바꾸지 못했습니다: ' + (e.message || e), true); }
+    } catch (e) { say('바꾸지 못했습니다: ' + korErr(e), true); }
     go.disabled = false;
   };
 }
@@ -613,16 +658,18 @@ async function toolPpt() {
     go.disabled = true;
     try {
       const Pptx = await need('pptx'); const pres = new Pptx(); const mode = body.querySelector('[data-mode]').value;
+      let anyText = false;
       const first = (await src.doc.getPage(1)).getViewport({ scale: 1 });
       const LW = first.width / 72, LH = first.height / 72;
       pres.defineLayout({ name: 'PDF', width: LW, height: LH }); pres.layout = 'PDF';
       await forPages(src.doc, say, async page => {
-        const v = page.getViewport({ scale: 1 }), k = Math.min(LW / (v.width / 72), LH / (v.height / 72));
+        const { lines, rotation } = await pageLines(page, mode === 'img' ? page.rotate : undefined);
+        if (lines.length) anyText = true;
+        const v = page.getViewport({ scale: 1, rotation }), k = Math.min(LW / (v.width / 72), LH / (v.height / 72));
         const ox = (LW - v.width / 72 * k) / 2, oy = (LH - v.height / 72 * k) / 2;
         const slide = pres.addSlide(); slide.background = { color: 'FFFFFF' };
-        const { lines } = await pageLines(page);
-        if (mode !== 'text') {
-          const c = await renderPage(page, 1600);
+        if (mode !== 'text' || !lines.length) {
+          const c = await renderPage(page, 1600, rotation);
           slide.addImage({ data: c.toDataURL('image/jpeg', 0.88), x: ox, y: oy, w: v.width / 72 * k, h: v.height / 72 * k });
         }
         if (mode !== 'img') for (const p of paragraphs(lines)) {
@@ -633,8 +680,9 @@ async function toolPpt() {
       });
       say('파일을 만드는 중…');
       const blob = await pres.write({ outputType: 'blob' });
-      save(blob, baseName(src.name) + '.pptx'); say('파워포인트 파일을 만들었습니다.');
-    } catch (e) { say('바꾸지 못했습니다: ' + (e.message || e), true); }
+      save(blob, baseName(src.name) + '.pptx');
+      say(!anyText && mode !== 'img' ? '글자가 없는 PDF(스캔본)라 글상자 대신 쪽 그림으로 넣었습니다.' : '파워포인트 파일을 만들었습니다.');
+    } catch (e) { say('바꾸지 못했습니다: ' + korErr(e), true); }
     go.disabled = false;
   };
 }
@@ -661,7 +709,7 @@ async function toolConvert() {
     go.disabled = true; say('');
     const out = body.querySelector('[data-out]').value;
     let conv;
-    try { conv = await import(ZZOOM_CONVERT); } catch (e) { go.disabled = false; return say('변환 엔진을 불러오지 못했습니다: ' + (e.message || e), true); }
+    try { conv = await import(ZZOOM_CONVERT); } catch (e) { go.disabled = false; return say('변환 엔진을 불러오지 못했습니다: ' + korErr(e), true); }
     const { PDFDocument } = await need('pdflib');
     const merged = out === 'pdf-one' ? await PDFDocument.create() : null;
     const zipFiles = []; let okCount = 0;
@@ -682,7 +730,7 @@ async function toolConvert() {
             zipFiles.push({ name: `${baseName(x.f.name)}_${String(i).padStart(2, '0')}.${out}`, data: new Uint8Array(await b.arrayBuffer()) });
           }
         }
-        x.st = `완료 · ${r.pages.length}쪽${r.warnings && r.warnings.length ? ' (알림 ' + r.warnings.length + ')' : ''}`; x.cls = 'ok'; okCount++;
+        x.st = `완료, ${r.pages.length}쪽${r.warnings && r.warnings.length ? ' (알림: ' + r.warnings.join(' / ').slice(0, 120) + ')' : ''}`; x.cls = 'ok'; okCount++;
       } catch (e) { x.st = e && e.message ? e.message : '변환하지 못했습니다'; x.cls = 'err'; }
       paint();
     }
@@ -694,7 +742,7 @@ async function toolConvert() {
         save(await z.generateAsync({ type: 'blob' }), '변환_결과.zip');
       }
       say(okCount ? `${okCount}개 파일을 바꿨습니다.` : '바꾼 파일이 없습니다.', !okCount);
-    } catch (e) { say('저장하지 못했습니다: ' + (e.message || e), true); }
+    } catch (e) { say('저장하지 못했습니다: ' + korErr(e), true); }
     go.disabled = false;
   };
 }
@@ -715,7 +763,7 @@ async function addImagePage(doc, blob) {
 const TOOLS = { edit: toolEdit, pages: toolPages, toword: toolWord, toexcel: toolExcel, toppt: toolPpt, convert: toolConvert };
 export function open(name) {
   const fn = TOOLS[name]; if (!fn) return;
-  return fn().catch(e => { console.error('[officetools]', e); alert('도구를 열지 못했습니다: ' + (e.message || e)); });
+  return fn().catch(e => { console.error('[officetools]', e); alert('도구를 열지 못했습니다: ' + korErr(e)); });
 }
 export const _test = { pageLines, paragraphs, tableOf, cellValue, buildDocx, docxPara, imageToPdf, addImagePage };
 window.OfficeTools = { open, _test };
