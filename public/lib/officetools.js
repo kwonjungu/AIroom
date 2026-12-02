@@ -201,7 +201,7 @@ const CSS = `
 .ot-ed{position:absolute;outline:1px dashed transparent}
 .ot-ed.sel{outline-color:#0066cc}
 .ot-ed .tx{outline:none;white-space:pre;line-height:1.25;font-family:'OT Nanum','NanumGothic','Malgun Gothic',sans-serif;min-width:8px}
-.ot-ed .grip{position:absolute;left:-14px;top:-14px;width:16px;height:16px;border-radius:50%;background:#0066cc;cursor:move;display:none}
+.ot-ed .grip{touch-action:none;position:absolute;left:-14px;top:-14px;width:16px;height:16px;border-radius:50%;background:#0066cc;cursor:move;display:none}
 .ot-ed.sel .grip{display:block}
 .ot-cover{background:#fff}
 .ot-mode-cover .ot-ov{cursor:crosshair}
@@ -225,6 +225,7 @@ const CSS = `
 .ot-prev td{border:1px solid #e5e5ea;padding:4px 6px;white-space:nowrap}
 .ot-prev tr:first-child td{background:#f5f5f7;font-weight:600}
 .ot-pg{min-width:0}.ot-nav{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.ot-ed .grip::after{content:'';position:absolute;inset:-10px}
 @media(max-width:700px){.ot{padding:14px}.ot-pages{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ot-pg .bt{flex-wrap:wrap}.ot-pg .bt button{flex:1 0 30%;min-height:34px;font-size:15px}.ot-btn{min-height:36px}}
 `;
 function frame(title, desc) {
@@ -261,11 +262,12 @@ async function toolEdit() {
   const say = msgBox(body);
   dropZone(body, { accept: '.pdf,application/pdf', label: 'PDF 파일 하나를 고르세요' }, async ([f]) => {
     if (!isPdf(f)) return say('PDF 파일만 고칠 수 있습니다.', true);
-    say('여는 중…');
-    try { await start(f); } catch (e) { say('열지 못했습니다: ' + korErr(e), true); }
+    if (opening || S) return; // 여는 도중 두 번째 파일을 고르면 무시(화면이 두 벌 생기던 문제)
+    opening = true; say('여는 중…');
+    try { await start(f); } catch (e) { S = null; say('열지 못했습니다: ' + korErr(e), true); } finally { opening = false; }
   });
   fontBytes().catch(() => {});
-  let S = null;
+  let S = null, opening = false, savingEd = false;
   async function start(f) {
     const bytes = await readBytes(f);
     const doc = await openPdf(bytes);
@@ -340,9 +342,12 @@ async function toolEdit() {
   }
   function paint(ov) {
     const k = S.scale; ov.innerHTML = '';
-    if (S.mode === 'fix') for (const l of S.lines[S.p] || []) {
+    const LS = S.lines[S.p] || [];
+    // 옆 줄과 가로로 겹치는 줄 사이 거리 — 누르는 영역을 18px 까지 넓히되 옆 줄 영역을 넘지 않게
+    const gapOf = l => { let g = Infinity; for (const o of LS) if (o !== l && o.x < l.x2 && l.x < o.x2) g = Math.min(g, Math.abs((o.y + o.h / 2) - (l.y + l.h / 2))); return g; };
+    if (S.mode === 'fix') for (const l of LS) {
       const d = document.createElement('div'); d.className = 'ot-line';
-      const hh = Math.max(l.h * k, 18); Object.assign(d.style, { left: l.x * k + 'px', top: (l.y * k - (hh - l.h * k) / 2) + 'px', width: Math.max(4, (l.x2 - l.x)) * k + 'px', height: hh + 'px' });
+      const hh = Math.max(l.h * k, Math.min(18, gapOf(l) * k)); Object.assign(d.style, { left: l.x * k + 'px', top: (l.y * k - (hh - l.h * k) / 2) + 'px', width: Math.max(4, (l.x2 - l.x)) * k + 'px', height: hh + 'px' });
       // 누르는 순간이 아니라 '클릭'(손가락을 떼고, 화면을 밀지 않았을 때)에만 고침을 만든다 — 휴대폰에서 화면을 밀다가 고침이 생기지 않게
       d.onpointerdown = e => e.stopPropagation();
       d.onclick = e => { e.stopPropagation(); if (S.mode === 'fix') fixLine(l); };
@@ -376,9 +381,9 @@ async function toolEdit() {
         const ed = { page: S.p, type: 'cover', cover: { x, y, w: 0, h: 0 } }; S.edits.push(ed); S.sel = ed;
         const mv = ev => { const x2 = (ev.clientX - rc.left) / k, y2 = (ev.clientY - rc.top) / k;
           ed.cover = { x: Math.min(x, x2), y: Math.min(y, y2), w: Math.abs(x2 - x), h: Math.abs(y2 - y) }; paint(ov); };
-        const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up);
+        const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
           if (ed.cover.w < 2 || ed.cover.h < 2) { S.edits = S.edits.filter(z => z !== ed); S.sel = null; } paint(ov); };
-        addEventListener('pointermove', mv); addEventListener('pointerup', up);
+        addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
       } else { S.sel = null; paint(ov); }
     };
   }
@@ -399,11 +404,16 @@ async function toolEdit() {
     grip.onpointerdown = e => {
       e.stopPropagation(); e.preventDefault(); const k = S.scale, sx = e.clientX, sy = e.clientY, ox = ed.x, oy = ed.y;
       const mv = ev => { ed.x = ox + (ev.clientX - sx) / k; ed.y = oy + (ev.clientY - sy) / k; const d = grip.parentElement; d.style.left = ed.x * k + 'px'; d.style.top = ed.y * k + 'px'; };
-      const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
-      addEventListener('pointermove', mv); addEventListener('pointerup', up);
+      const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
+      addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
     };
   }
   async function saveEdits() {
+    if (savingEd) return; // 저장을 두 번 눌러도 한 번만
+    savingEd = true; const sb = body.querySelector('[data-save]'); sb.disabled = true;
+    try { await saveEdits2(); } finally { savingEd = false; sb.disabled = false; }
+  }
+  async function saveEdits2() {
     if (!S.edits.length) return say('고친 것이 없습니다.', true);
     say('저장하는 중… (처음에는 글꼴을 받느라 조금 걸립니다)');
     try {
