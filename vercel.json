@@ -15,6 +15,22 @@
   ],
   "rewrites": [
     {
+      "source": "/%EC%97%B0%EC%8A%B5%EC%86%8C",
+      "destination": "https://vibe-practice-blue.vercel.app/%EC%97%B0%EC%8A%B5%EC%86%8C/"
+    },
+    {
+      "source": "/%EC%97%B0%EC%8A%B5%EC%86%8C/(.*)",
+      "destination": "https://vibe-practice-blue.vercel.app/%EC%97%B0%EC%8A%B5%EC%86%8C/$1"
+    },
+    {
+      "source": "/연습소",
+      "destination": "https://vibe-practice-blue.vercel.app/%EC%97%B0%EC%8A%B5%EC%86%8C/"
+    },
+    {
+      "source": "/연습소/(.*)",
+      "destination": "https://vibe-practice-blue.vercel.app/%EC%97%B0%EC%8A%B5%EC%86%8C/$1"
+    },
+    {
       "source": "/%EC%9A%A9%EC%B2%9C%EC%9D%B4",
       "destination": "https://yongcheon.vercel.app/%EC%9A%A9%EC%B2%9C%EC%9D%B4/"
     },
