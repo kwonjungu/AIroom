@@ -22,7 +22,7 @@ service firebase.storage {
         && request.auth.token.get('until', 0) is number && request.time.toMillis() < request.auth.token.get('until', 0);
     }
     function notZz(top) {
-      return top != 'zzoom' && top != 'zzoom-vendor';
+      return top != 'zzoom' && top != 'zzoom-vendor' && top != 'class';
     }
     match /{file} {
       allow read, delete: if baekam();
@@ -87,5 +87,15 @@ service firebase.storage {
     match /zzoom-vendor/{rest=**} {
       allow read, write: if false;
     }
+
+    // >>> zzoom-class 블록 시작(rules/merge-storage.js 가 넣음, 손으로 고치지 말 것)
+    // ─── 쭘 수업(class/) — zzoom-class rules/storage.class.rules(rules/merge-storage.js 가 넣음) ───
+    // 아스트라 T03 D-T03-2: 클라이언트는 class/ 를 직접 읽지도 쓰지도 못한다. 쓰기와 읽기는 서버(Admin)가
+    // 소유권, 수업 상태, 공개 쪽, 출입증(ver, sid)을 확인한 뒤 대신한다. Storage 규칙은 기본 Firestore DB 만
+    // 참조할 수 있어 zzoom DB 의 퇴장을 즉시 볼 수 없으므로 토큰으로 직접 여는 길을 두지 않는다.
+    match /class/{rest=**} {
+      allow read, write: if false;
+    }
+    // <<< zzoom-class 블록 끝
   }
 }
