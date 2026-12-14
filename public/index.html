@@ -1839,6 +1839,7 @@
             <span style="display:inline-block;width:12px;height:12px;background:#FFD700;vertical-align:middle;margin:0 4px 0 8px;"></span>연가
             <span style="display:inline-block;width:12px;height:12px;background:#FFA500;vertical-align:middle;margin:0 4px 0 8px;"></span>기타
             <span style="display:inline-block;width:12px;height:12px;background:repeating-linear-gradient(45deg,#0080C0,#0080C0 3px,#228B22 3px,#228B22 6px);vertical-align:middle;margin:0 4px 0 8px;"></span>오전근무/오후41조
+            <span style="display:inline-block;width:12px;height:12px;background:repeating-linear-gradient(45deg,#FFA0A0,#FFA0A0 3px,#228B22 3px,#228B22 6px);vertical-align:middle;margin:0 4px 0 8px;"></span>오전출장/오후41조
             <span style="display:inline-block;width:12px;height:12px;background:#D9D9D9;vertical-align:middle;margin:0 4px 0 8px;"></span>토·일·공휴일
         </div>
 
@@ -13133,6 +13134,7 @@ const WS_STATUSES = [
     { value:'연가', label:'연가', bg:'#FFD700', fg:'#000' },
     { value:'기타', label:'기타', bg:'#FFA500', fg:'#000' },
     { value:'오전근무/오후41조', label:'오전근무/오후41조', bg:'#0080C0', fg:'#fff', pattern:true },
+    { value:'오전출장/오후41조', label:'오전출장/오후41조', bg:'#FFA0A0', fg:'#000', pattern:true },
 ];
 const WS_WEEKDAY_KOR = ['일','월','화','수','목','금','토'];
 function wsIsoDateRange(s, e){
@@ -13396,7 +13398,7 @@ function renderWinterDailyStatus(){
         groups[key].push(s);
     }
 
-    const displayOrder=['근무','출장','출장연수','41조연수','연가','기타','오전근무/오후41조','토·일·공휴일','미입력'];
+    const displayOrder=['근무','출장','출장연수','41조연수','연가','기타','오전근무/오후41조','오전출장/오후41조','토·일·공휴일','미입력'];
     const COLORS={
         '근무':{bg:'#0080C0',fg:'#fff'},
         '출장':{bg:'#FFA0A0',fg:'#000'},
@@ -13405,6 +13407,7 @@ function renderWinterDailyStatus(){
         '연가':{bg:'#FFD700',fg:'#000'},
         '기타':{bg:'#FFA500',fg:'#000'},
         '오전근무/오후41조':{bg:'#0080C0',fg:'#fff'},
+        '오전출장/오후41조':{bg:'#FFA0A0',fg:'#000'},
         '토·일·공휴일':{bg:'#757575',fg:'#fff'},
         '미입력':{bg:'#E0E0E0',fg:'#555'}
     };
