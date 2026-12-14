@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>쭘 회의 사용 설명서</title>
+<link rel="icon" type="image/webp" href="/zzoom/assets/logo.webp">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+  :root { --c: #c2410c; --line: #e5e7eb; --sub: #6b7280; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Pretendard Variable', Pretendard, 'Malgun Gothic', sans-serif; color: #1f2937; background: #f4f4f5; line-height: 1.7; font-size: 17px; }
+  header { position: sticky; top: 0; z-index: 5; background: #fff; border-bottom: 1px solid var(--line); }
+  .bar { max-width: 960px; margin: 0 auto; padding: 10px 20px; display: flex; align-items: center; gap: 10px; }
+  .bar img { width: 32px; height: 32px; }
+  .bar b { font-size: 19px; }
+  .bar a.back { margin-left: auto; color: var(--c); text-decoration: none; border: 1px solid #fdba74; border-radius: 10px; padding: 6px 12px; font-size: 15px; }
+  nav.toc { max-width: 960px; margin: 0 auto; padding: 0 20px 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+  nav.toc a { font-size: 14px; color: #374151; text-decoration: none; background: #f4f4f5; border-radius: 999px; padding: 3px 11px; }
+  nav.toc a:hover { background: #ffedd5; color: var(--c); }
+  main { max-width: 960px; margin: 0 auto; padding: 20px; }
+  .lead { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 14px; padding: 14px 18px; margin: 4px 0 22px; }
+  section { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 20px 24px; margin-bottom: 18px; scroll-margin-top: 110px; }
+  h2 { margin: 0 0 10px; font-size: 22px; display: flex; align-items: center; gap: 10px; }
+  h2 .n { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--c); color: #fff; font-size: 16px; display: grid; place-items: center; }
+  h3 { font-size: 17px; margin: 16px 0 4px; }
+  ol, ul { margin: 6px 0; padding-left: 22px; }
+  li { margin: 3px 0; }
+  .k { display: inline-block; border: 1px solid #fdba74; background: #fff7ed; color: #9a3412; border-radius: 7px; padding: 0 7px; font-size: 15px; font-weight: 600; white-space: nowrap; }
+  figure { margin: 14px 0 4px; }
+  figure img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; display: block; }
+  figcaption { color: var(--sub); font-size: 14px; margin-top: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 16px; margin: 8px 0; }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 6px; text-align: left; vertical-align: top; }
+  th { width: 34%; white-space: nowrap; }
+  .warn { background: #fef2f2; border: 1px solid #fecaca; border-radius: 12px; padding: 10px 14px; margin-top: 12px; font-size: 16px; }
+  footer { text-align: center; color: var(--sub); font-size: 14px; padding: 10px 0 30px; }
+  @media (max-width: 640px) { body { font-size: 16px; } section { padding: 16px; } th { white-space: normal; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <img src="/zzoom/assets/logo.webp" alt="">
+    <b>쭘 회의 사용 설명서</b>
+    <a class="back" href="/zzoom/#/">회의 목록으로</a>
+  </div>
+  <nav class="toc" aria-label="차례">
+    <a href="#s1">1. 들어가기</a><a href="#s2">2. 회의 만들기</a><a href="#s3">3. 화면 보기</a><a href="#s4">4. 안건 올리고 발표</a><a href="#s5">5. 손들기·채팅·투표</a><a href="#s6">6. 회의 담당자</a>
+  </nav>
+</header>
+<main>
+  <p class="lead">쭘 회의는 선생님들이 <b>한 화면을 함께 보며</b> 회의하는 앱입니다. 발표하는 분이 쪽을 넘기면 모두의 화면도 함께 넘어갑니다. 참여는 <b>익명</b>이고 이름은 저장되지 않습니다.</p>
+
+  <section id="s1">
+    <h2><span class="n">1</span>들어가기</h2>
+    <ol>
+      <li>백암이에 로그인한 뒤 <span class="k">회의진행 앱</span> 탭을 누릅니다.</li>
+      <li>회의 목록에서 오늘 회의의 <span class="k">회의 들어가기</span>를 누릅니다.</li>
+      <li>첫 화면에서 한 번 더 <span class="k">회의 들어가기</span>를 누르면 회의에 들어갑니다.</li>
+    </ol>
+    <figure><img src="list.webp" alt="회의 목록 화면" loading="lazy"><figcaption>회의 목록: 회의 중 / 시작 전 / 끝난 회의(기록 보기)로 표시됩니다.</figcaption></figure>
+    <figure><img src="join.webp" alt="회의 들어가기 화면" loading="lazy"><figcaption>회의 들어가기: 익명으로 참여합니다.</figcaption></figure>
+  </section>
+
+  <section id="s2">
+    <h2><span class="n">2</span>회의 만들기 <small style="font-weight:400;color:var(--sub);font-size:15px">(회의를 여는 분)</small></h2>
+    <ol>
+      <li>회의 목록 오른쪽 위 <span class="k">회의 만들기</span>를 누릅니다.</li>
+      <li><b>회의 제목</b>과 <b>회의 일시</b>를 적습니다.</li>
+      <li><b>담당자 비밀번호</b> 숫자 6자리를 적거나 <span class="k">번호 자동으로 만들기</span>를 누릅니다.</li>
+      <li>녹음을 쓸지 고르고 <span class="k">회의 만들기</span>를 누릅니다.</li>
+    </ol>
+    <ul>
+      <li>회의를 만든 분은 비밀번호 없이 바로 <b>회의 담당자</b>입니다. 다른 분이 진행하면 그분께 비밀번호를 알려 주세요.</li>
+      <li>목록의 <span class="k">고치기</span>로 제목·일시·비밀번호를 바꾸고, <span class="k">지우기</span>로 회의를 지웁니다(되돌릴 수 없음).</li>
+      <li>회의는 <b>10일 동안</b> 보관된 뒤 자동으로 지워집니다.</li>
+    </ul>
+    <figure><img src="create.webp" alt="회의 만들기 창" loading="lazy"></figure>
+  </section>
+
+  <section id="s3">
+    <h2><span class="n">3</span>화면 보기</h2>
+    <table>
+      <tr><th>왼쪽 · 쪽 목록</th><td>안건과 쪽 그림이 보입니다. 누르면 <b>나만</b> 그 쪽을 봅니다. <span class="k">원본 받기</span>로 파일을 내려받습니다.</td></tr>
+      <tr><th>가운데 · 함께 보는 화면</th><td>발표하는 분의 화면을 따라갑니다. 혼자 다른 쪽을 보다가 위쪽 <span class="k">발표 화면으로 돌아가기</span>를 누르면 다시 함께 봅니다.</td></tr>
+      <tr><th>아래 막대</th><td><span class="k">‹ 이전</span> <span class="k">다음 ›</span> 쪽 넘기기, <span class="k">전체 화면</span>, <span class="k">펜으로 쓰기</span>(판서), <span class="k">손들기</span></td></tr>
+      <tr><th>오른쪽 · 채팅과 투표</th><td><b>채팅 · 투표 · 손 든 사람 · 녹음 기록</b> 네 칸. 좁은 화면에서는 위쪽 <span class="k">채팅과 투표</span>로 엽니다.</td></tr>
+      <tr><th>위쪽 <span class="k">메뉴</span></th><td>회의 담당자로 들어가기 · 회의 목록으로 나가기 · 처음 안내 다시 보기</td></tr>
+    </table>
+    <figure><img src="viewer.webp" alt="회의 화면 전체" loading="lazy"><figcaption>회의 화면: 왼쪽 쪽 목록, 가운데 함께 보는 화면, 오른쪽 채팅.</figcaption></figure>
+  </section>
+
+  <section id="s4">
+    <h2><span class="n">4</span>안건 올리고 발표하기 <small style="font-weight:400;color:var(--sub);font-size:15px">(누구나)</small></h2>
+    <h3>안건 올리기</h3>
+    <ol>
+      <li>왼쪽 위 <span class="k">+ 안건 추가</span>를 누릅니다.</li>
+      <li>안건 제목을 적고 <span class="k">컴퓨터에서 파일 고르기</span>로 자료를 고릅니다(PDF·한/글·PPTX·그림, 50MB까지. 자료는 나중에 올려도 됩니다).</li>
+      <li><span class="k">안건 추가하기</span>를 누릅니다. 쪽이 많으면 변환에 몇 분 걸리니 창을 닫지 마세요.</li>
+    </ol>
+    <figure><img src="agenda.webp" alt="안건 추가 창" loading="lazy"></figure>
+    <h3>발표하기</h3>
+    <ol>
+      <li>회의가 시작되면 「오늘의 안건」에서 내 안건 옆 <span class="k">발표하기</span>를 누릅니다.</li>
+      <li>모두가 내 화면을 봅니다. 쪽을 넘기면 모두 같이 넘어갑니다.</li>
+      <li>다 마치면 위쪽 <span class="k">발표 마치기</span>를 누릅니다. 모두 「오늘의 안건」 화면으로 돌아갑니다.</li>
+    </ol>
+    <figure><img src="present.webp" alt="발표 중 화면" loading="lazy"><figcaption>발표 중에는 위쪽에 「내가 발표 중이에요」가 표시됩니다.</figcaption></figure>
+  </section>
+
+  <section id="s5">
+    <h2><span class="n">5</span>손들기 · 채팅 · 투표</h2>
+    <ul>
+      <li><b>손들기</b>: 말하고 싶을 때 아래 <span class="k">손들기</span>. 담당자에게 순서대로 보입니다. 다시 누르면 내립니다.</li>
+      <li><b>채팅</b>: 오른쪽 칸에 글을 쓰고 <span class="k">보내기</span>. <b>보고 있는 쪽도 함께 보내기</b>를 켜면 몇 쪽 이야기인지 같이 갑니다.</li>
+      <li><b>투표</b>: 투표가 열리면 <b>투표</b> 칸에서 하나를 누릅니다. 다른 항목을 누르면 바꿀 수 있고, 누가 무엇을 골랐는지는 아무도 모릅니다.</li>
+    </ul>
+    <figure><img src="poll.webp" alt="투표 칸" loading="lazy"></figure>
+  </section>
+
+  <section id="s6">
+    <h2><span class="n">6</span>회의 담당자</h2>
+    <p>회의를 만든 분은 자동으로 담당자입니다. 다른 분은 위쪽 <span class="k">메뉴</span> → <span class="k">회의 담당자로 들어가기</span>에 비밀번호 6자리를 넣습니다. 담당자 화면에는 아래쪽에 막대가 생깁니다.</p>
+    <figure><img src="host.webp" alt="회의 담당자 화면" loading="lazy"><figcaption>회의 담당자 막대(맨 아래).</figcaption></figure>
+    <table>
+      <tr><th><span class="k">회의 시작하기</span></th><td>회의를 엽니다. 시작해야 발표·손들기·투표·녹음을 쓸 수 있습니다.</td></tr>
+      <tr><th><span class="k">발표 가져오기</span></th><td>다른 분의 발표를 이어받아 내가 화면을 넘깁니다.</td></tr>
+      <tr><th><span class="k">녹음 시작하기</span></th><td>말소리를 1분마다 글로 바꿔 「녹음 기록」에 남깁니다. 시작 전 참석자에게 알려 주세요.</td></tr>
+      <tr><th><span class="k">빈 칠판 띄우기</span></th><td>흰 바탕·줄·모눈 칠판을 띄워 모두 함께 씁니다.</td></tr>
+      <tr><th><span class="k">더 보기</span></th><td>판서 잠그기(담당자만 쓰기) · 안건 순서 바꾸기 · 참석자 수 보기 · <b>회의 기록 파일 받기(AI용)</b></td></tr>
+      <tr><th><span class="k">회의 끝내기</span></th><td>회의를 닫습니다. 다시 열 수 없고, 투표는 닫히고 녹음은 멈춥니다. 채팅과 기록은 남습니다.</td></tr>
+    </table>
+    <figure><img src="more.webp" alt="더 보기 창" loading="lazy"></figure>
+    <h3>투표 열기</h3>
+    <ol>
+      <li><b>투표</b> 칸에서 <span class="k">새 투표 만들기</span> → 질문과 고를 것(찬성·반대·보류 등)을 적고 <span class="k">투표 시작하기</span>.</li>
+      <li>담당자에게는 지금까지 몇 명이 골랐는지 보입니다. 마치면 <span class="k">투표 끝내기</span>.</li>
+      <li><span class="k">결과 모두에게 보여 주기</span>를 눌러야 참석자에게 결과가 보입니다.</li>
+    </ol>
+    <h3>손 든 사람</h3>
+    <p><b>손 든 사람</b> 칸에서 든 순서를 보고 <span class="k">맨 앞 손 내리기</span> 또는 <span class="k">모두 내리기</span>를 누릅니다.</p>
+    <div class="warn">녹음 중에는 <b>학생 개인정보를 말하지 마세요.</b> 소리 파일은 저장하지 않고 글로 바꾼 기록만 남습니다. 녹음은 엣지나 크롬에서 됩니다.</div>
+  </section>
+  <footer>그림은 설명을 위한 예시 화면입니다.</footer>
+</main>
+</body>
+</html>

@@ -113,6 +113,7 @@ export function mount(ctx) {
         h('h1', { class: 'zl-title', text: '회의 목록' }),
         h('p', { class: 'zl-sub', text: '선생님들이 한 화면을 함께 보며 이야기하는 자리예요.' })),
       h('div', { class: 'zl-head-actions' },
+        h('a', { class: 'zz-btn ghost zl-manual', href: '/zzoom/manual/', target: '_blank', rel: 'noopener', text: '사용 설명서' }),
         h('button', { type: 'button', class: `zz-btn ${data && !data.meetings.length ? '' : 'primary '}zl-new`, onclick: () => openForm(null), text: '회의 만들기' })));
 
     let body;

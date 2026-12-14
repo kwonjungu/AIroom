@@ -159,6 +159,7 @@ export function mount(ctx) {
     if (r && r.role !== 'host') items.push(item('회의 담당자로 들어가기', 'zl-host-btn', openCode));
     items.push(item('회의 목록으로 나가기', 'zl-menu-leave', () => { location.hash = '#/'; }));
     items.push(item('처음 안내 다시 보기', 'zl-menu-tour', () => ctx.store.emit('cmd:onboard', {})));
+    items.push(item('사용 설명서', 'zl-menu-manual', () => { window.open('/zzoom/manual/', '_blank', 'noopener'); }));
     const box = h('div', { class: 'zl-menu', id: 'zl-more-menu', role: 'menu', 'aria-label': '메뉴' }, items);
     btn.parentElement.appendChild(box);
     btn.setAttribute('aria-expanded', 'true');
