@@ -10988,7 +10988,8 @@ function schPreviewRows(){
     const dow='일월화수목금토';
     return schPendingItems.map((it,i)=>{
         const p=it.date.split('-');
-        const dateDisplay=p.length===3?`${+p[1]}/${+p[2]}(${dow[new Date(+p[0],+p[1]-1,+p[2]).getDay()]})`:'<span style="color:#c62828;">날짜?</span>';
+        const past=AiSchedule.isLongPast(it.date);
+        const dateDisplay=p.length===3?`<div style="font-size:11px;font-weight:600;color:${past?'#c62828':'#888'};">${p[0]}년</div>${+p[1]}/${+p[2]}(${dow[new Date(+p[0],+p[1]-1,+p[2]).getDay()]})`+(past?`<div><button onclick="schEditItem(${i},'date',AiSchedule.nextYear(schPendingItems[${i}].date))" style="font-size:11px;margin-top:3px;padding:2px 6px;border:1px solid #e53935;color:#c62828;background:#fff;border-radius:6px;cursor:pointer;">지난 날짜 → ${+p[0]+1}년으로</button></div>`:''):'<span style="color:#c62828;">날짜?</span>';
         const miss=schMissing(it);
         const red='border:1.5px solid #e53935;background:#fff5f5;';
         const deptSel=`<select onchange="schEditItem(${i},'dept',this.value)" style="font-size:12px;padding:3px 4px;border-radius:6px;${it.dept?'border:1px solid #ddd;':red}">${deptOptions(it.dept)}</select>`;
@@ -11077,9 +11078,16 @@ async function confirmSchRegister(){
         schedules.push(item);
     });
     const added=schPendingItems.length;
-    await api('POST','/api/schedules',schedules);
+    const savedDates=schPendingItems.map(it=>{const q=it.date.split('-');return `${q[0]}년 ${+q[1]}/${+q[2]}`;});
+    const res=await api('POST','/api/schedules',schedules).catch(()=>null);
+    if(!res||res===_API_FAIL||res.error||res.success===false){
+        schedules.splice(schedules.length-added,added);
+        appendSchMsg('bot','저장하지 못했습니다'+(res&&res.error?': '+res.error:'')+'. 로그인 상태를 확인하고 다시 눌러 주세요.');
+        showToast('일정 저장 실패','error');
+        return;
+    }
     saveToLocal();renderSchedule();
-    appendSchMsg('bot',`✅ ${added}건의 일정이 학교 일정에 등록되었습니다!\n\n"학교 일정" 탭에서 확인하세요.`);
+    appendSchMsg('bot',`✅ ${added}건을 학교 일정에 등록했습니다.\n${[...new Set(savedDates)].join(', ')}\n\n"학교 일정" 탭에서 그 달로 가면 보입니다.`);
     schPendingItems=[];
     const b=document.getElementById('schPreviewBox'); if(b){ b.querySelectorAll('[id]').forEach(e=>e.removeAttribute('id')); b.removeAttribute('id'); b.querySelectorAll('button,select,input').forEach(e=>e.disabled=true); }
     showToast(added+'건 일정 등록 완료!','success');

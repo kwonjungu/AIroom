@@ -17,7 +17,7 @@
         var depts = (opts.depts || []).filter(function (d) { return d !== '기타'; });
         return [
             '당신은 한국 초등학교 학교 일정 정리 도우미입니다. 하는 일은 하나: 사용자가 준 텍스트·PDF·캡처 내용에서 학교 일정을 뽑아 학교 일정표 칸에 맞춰 정리하고, 모르는 칸을 묻는 것.',
-            '오늘: ' + koDate(today) + ' / 올해: ' + year,
+            '오늘: ' + koDate(today) + ' (' + year + '-' + pad(today.getMonth() + 1) + '-' + pad(today.getDate()) + ')',
             '',
             '■ 가장 중요한 규칙 — 모르는 것은 지어내지 말고 비워 두고 묻는다',
             '- 원문에서 확인되지 않는 dept 는 "" (추측해서 부서를 넣지 말 것)',
@@ -28,7 +28,7 @@
             '- 사용자가 답하면 그 값을 채운 전체 목록을 다시 출력한다',
             '',
             '■ 일정표 칸',
-            '- date: "YYYY-MM-DD". 월·일만 있으면 ' + year + '년',
+            '- date: "YYYY-MM-DD". 원문에 연도가 없으면 오늘 이후 가장 가까운 그 날짜로 잡는다(오늘보다 두 달 넘게 지난 월·일이면 ' + (year + 1) + '년). 예: 오늘이 12월이고 원문이 "3월 14일"이면 ' + (year + 1) + '-03-14',
             '- dept: 다음 중 하나 또는 "": ' + depts.join(', ') + ', 기타 (원문에 부서가 드러나지만 목록에 없으면 "기타")',
             '- title: 행사명만 짧게. 부서·날짜·시간은 넣지 않는다. 예: "본교 내빈방문(8명)"',
             '- startTime / endTime: "HH:MM" 24시간. 끝 시각을 모르면 endTime ""',
@@ -47,6 +47,14 @@
         ].join('\n');
     }
 
+    // '9:00' → '09:00', '09:00:00' → '09:00'. 알아볼 수 없으면 ''
+    function fixTime(t) {
+        var m = String(t || '').trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+        if (!m) return '';
+        var v = pad(+m[1]) + ':' + m[2];
+        return HHMM.test(v) ? v : '';
+    }
+
     function splitDept(text, depts) {
         var m = String(text || '').match(/^\s*\[([^\]]+)\]\s*(.*)$/);
         if (m && depts.indexOf(m[1].trim()) >= 0) return { dept: m[1].trim(), body: m[2] };
@@ -60,13 +68,14 @@
         if (date) { var p = date.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2]); if (d.getMonth() !== +p[1] - 1 || d.getDate() !== +p[2]) date = ''; }
         var sp = splitDept(it.text || '', depts);
         var dept = String(it.dept || sp.dept || '').replace(/[\[\]]/g, '').trim();
-        if (dept && depts.indexOf(dept) < 0) dept = '';
+        if (dept && depts.indexOf(dept) < 0) { var cut = dept.replace(/(부|과|팀|업무|담당)$/, ''); dept = depts.indexOf(cut) >= 0 ? cut : ''; }
         var title = String(it.title || sp.body || '').replace(/^\s*\[[^\]]*\]\s*/, '')
             .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').trim();
         if (!title) return null;
-        var allDay = it.allDay === true;
-        var startTime = !allDay && HHMM.test(it.startTime || '') ? it.startTime : '';
-        var endTime = startTime && HHMM.test(it.endTime || '') && it.endTime > startTime ? it.endTime : '';
+        var allDay = it.allDay === true || it.allDay === 'true';
+        var st = fixTime(it.startTime), et = fixTime(it.endTime);
+        var startTime = !allDay && st ? st : '';
+        var endTime = startTime && et && et > startTime ? et : '';
         return { date: date, dept: dept, title: title, allDay: allDay, startTime: startTime, endTime: endTime,
             detail: String(it.detail || '').trim(), manager: String(it.manager || '').trim() };
     }
@@ -103,7 +112,17 @@
         return /^(네|넵|예|응|ㅇㅇ|좋아요?|확인|등록|등록해?줘?|등록해주세요|등록할게요|그대로등록|이대로등록)[.!~]*$/.test(t);
     }
 
-    var api = { buildPrompt: buildPrompt, normalizeItem: normalizeItem, missing: missing, parseReply: parseReply,
+    // 오늘보다 두 달 넘게 지난 날짜인가(연도를 잘못 잡았을 가능성)
+    function isLongPast(date, today) {
+        if (!date) return false;
+        var p = date.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2]);
+        var t = today || new Date(); t = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+        return (t - d) / 86400000 > 60;
+    }
+    // 한 해 뒤로 옮긴 날짜
+    function nextYear(date) { var p = date.split('-'); return (+p[0] + 1) + '-' + p[1] + '-' + p[2]; }
+
+    var api = { isLongPast: isLongPast, nextYear: nextYear, buildPrompt: buildPrompt, normalizeItem: normalizeItem, missing: missing, parseReply: parseReply,
         isRegisterIntent: isRegisterIntent, HHMM: HHMM, pad: pad };
     global.AiSchedule = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
