@@ -1838,9 +1838,9 @@
             <span style="display:inline-block;width:12px;height:12px;background:#228B22;vertical-align:middle;margin:0 4px 0 8px;"></span>41조연수
             <span style="display:inline-block;width:12px;height:12px;background:#FFD700;vertical-align:middle;margin:0 4px 0 8px;"></span>연가
             <span style="display:inline-block;width:12px;height:12px;background:#FFA500;vertical-align:middle;margin:0 4px 0 8px;"></span>기타
-            <span style="display:inline-block;width:12px;height:12px;background:repeating-linear-gradient(45deg,#0080C0,#0080C0 3px,#228B22 3px,#228B22 6px);vertical-align:middle;margin:0 4px 0 8px;"></span>오전근무/오후41조
-            <span style="display:inline-block;width:12px;height:12px;background:repeating-linear-gradient(45deg,#FFA0A0,#FFA0A0 3px,#228B22 3px,#228B22 6px);vertical-align:middle;margin:0 4px 0 8px;"></span>오전출장/오후41조
+            <span style="display:inline-block;width:12px;height:12px;background:linear-gradient(to bottom,#FFA0A0 50%,#228B22 50%);vertical-align:middle;margin:0 4px 0 8px;"></span>반반(칸 위 오전·아래 오후)
             <span style="display:inline-block;width:12px;height:12px;background:#D9D9D9;vertical-align:middle;margin:0 4px 0 8px;"></span>토·일·공휴일
+            <div style="margin-top:6px;">💡 내 칸은 위가 <b>오전</b>, 아래가 <b>오후</b>입니다. 오전을 고르면 오후도 같이 바뀌고, 오후만 다르게 고르면 반반으로 저장됩니다. '-'를 고르면 그날이 비워집니다.</div>
         </div>
 
         <!-- 관리자: 교직원 명단 편집 -->
@@ -13133,8 +13133,6 @@ const WS_STATUSES = [
     { value:'41조연수', label:'41조연수', bg:'#228B22', fg:'#fff' },
     { value:'연가', label:'연가', bg:'#FFD700', fg:'#000' },
     { value:'기타', label:'기타', bg:'#FFA500', fg:'#000' },
-    { value:'오전근무/오후41조', label:'오전근무/오후41조', bg:'#0080C0', fg:'#fff', pattern:true },
-    { value:'오전출장/오후41조', label:'오전출장/오후41조', bg:'#FFA0A0', fg:'#000', pattern:true },
 ];
 const WS_WEEKDAY_KOR = ['일','월','화','수','목','금','토'];
 function wsIsoDateRange(s, e){
@@ -13164,6 +13162,23 @@ function wsNormDate(v){
     return `${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
 }
 function wsStatusByValue(v){ return WS_STATUSES.find(s=>s.value===v)||WS_STATUSES[0]; }
+// 반반 값은 '오전{A}/오후{B}' 문자열로 저장 (41조연수는 '41조'로 줄여 씀 — 예전 '오전근무/오후41조'와 같은 형식)
+function wsHalfShort(v){ return v==='41조연수'?'41조':v; }
+function wsHalfLong(v){ return v==='41조'?'41조연수':v; }
+function wsSplit(v){
+    const m=String(v||'').match(/^오전(.+)\/오후(.+)$/);
+    if(m)return {am:wsHalfLong(m[1]),pm:wsHalfLong(m[2])};
+    return {am:v||'',pm:v||''};
+}
+function wsJoin(am,pm){ if(!am||!pm)return ''; return am===pm?am:`오전${wsHalfShort(am)}/오후${wsHalfShort(pm)}`; }
+function wsSetHalf(iso,half,v){
+    const e=wsData.entries[wsMyStaffId];
+    let {am,pm}=wsSplit(e&&e.days?e.days[iso]:'');
+    if(!v){am='';pm='';}
+    else if(half==='am'){ if(!pm||pm===am)pm=v; am=v; }   // 오후가 오전과 같았으면 함께 바뀜
+    else { if(!am)am=v; pm=v; }
+    wsSetCell(iso,wsJoin(am,pm));
+}
 function wsIsHolidayOrWeekend(iso, holidays){
     const d=new Date(iso+'T00:00:00Z').getUTCDay();
     if(d===0||d===6)return true;
@@ -13267,14 +13282,21 @@ function renderWinterSchedule(){
             const val=days[iso]||'';
             const isHol=wsIsHolidayOrWeekend(iso,holidays);
             const autoHol=isHol&&!val;
-            const st=wsStatusByValue(autoHol?'토·일·공휴일':val);
-            const bgColor=autoHol?'#D9D9D9':(st.bg||'transparent');
-            const fgColor=autoHol?'#000':(st.fg||'#000');
+            const sp=wsSplit(autoHol?'':val);
+            const stA=wsStatusByValue(sp.am), stP=wsStatusByValue(sp.pm);
+            const isSplit=sp.am!==sp.pm;
+            const bgColor=autoHol?'#D9D9D9':(isSplit?`linear-gradient(to bottom,${stA.bg} 50%,${stP.bg} 50%)`:(stA.bg||'transparent'));
+            const fgColor=autoHol?'#000':(stA.fg||'#000');
             if(isMe&&!isHol){
-                let opts=WS_STATUSES.map(o=>`<option value="${o.value}"${o.value===val?' selected':''} style="background:#fff;color:#222;">${o.label}</option>`).join('');
-                bodyHtml+=`<td style="padding:0;border:1px solid var(--border);background:${bgColor};color:${fgColor};"><select onchange="wsSetCell('${iso}',this.value)" style="width:100%;padding:4px 2px;background:transparent;color:inherit;border:none;font-size:10px;outline:none;cursor:pointer;">${opts}</select></td>`;
+                const mk=(half,cur,st)=>{
+                    const opts=WS_STATUSES.map(o=>`<option value="${o.value}"${o.value===cur?' selected':''} style="background:#fff;color:#222;">${o.value?o.label:(half==='am'?'오전':'오후')}</option>`).join('');
+                    return `<select title="${half==='am'?'오전':'오후'}" onchange="wsSetHalf('${iso}','${half}',this.value)" style="display:block;width:100%;padding:3px 2px;background:${st.bg};color:${cur?st.fg:'#999'};border:none;font-size:10px;outline:none;cursor:pointer;">${opts}</select>`;
+                };
+                bodyHtml+=`<td style="padding:0;border:1px solid var(--border);">${mk('am',sp.am,stA)}<div style="height:1px;background:rgba(0,0,0,0.18);"></div>${mk('pm',sp.pm,stP)}</td>`;
             } else {
-                bodyHtml+=`<td style="padding:4px 2px;border:1px solid var(--border);background:${bgColor};color:${fgColor};text-align:center;font-size:10px;">${autoHol?'':(st.label==='-'?'':st.label)}</td>`;
+                const txt=autoHol?'':(isSplit?`${wsHalfShort(sp.am)}/${wsHalfShort(sp.pm)}`:(stA.label==='-'?'':stA.label));
+                const inner=isSplit?`<span style="background:rgba(255,255,255,0.85);color:#111;border-radius:3px;padding:0 2px;">${txt}</span>`:txt;
+                bodyHtml+=`<td style="padding:4px 2px;border:1px solid var(--border);background:${bgColor};color:${fgColor};text-align:center;font-size:10px;">${inner}</td>`;
             }
         });
         bodyHtml+='</tr>';
@@ -13406,8 +13428,6 @@ function renderWinterDailyStatus(){
         '41조연수':{bg:'#228B22',fg:'#fff'},
         '연가':{bg:'#FFD700',fg:'#000'},
         '기타':{bg:'#FFA500',fg:'#000'},
-        '오전근무/오후41조':{bg:'#0080C0',fg:'#fff'},
-        '오전출장/오후41조':{bg:'#FFA0A0',fg:'#000'},
         '토·일·공휴일':{bg:'#757575',fg:'#fff'},
         '미입력':{bg:'#E0E0E0',fg:'#555'}
     };
@@ -13415,11 +13435,19 @@ function renderWinterDailyStatus(){
     let html=`<div style="font-size:14px;color:var(--text);margin-bottom:12px;font-weight:600;">📅 ${iso} (${wd})${holName?` · <span style="color:#c92a2a;">${esc(holName)}</span>`:''}${(isHol&&!holName)?' · 주말':''}</div>`;
     html+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;">';
     let anyShown=false;
-    for(const key of displayOrder){
+    // 반반 값은 목록에 없던 조합도 있으므로 '토·일·공휴일' 앞에 끼워 넣는다
+    const extraKeys=Object.keys(groups).filter(k=>!displayOrder.includes(k)).sort();
+    const order=displayOrder.slice(0,-2).concat(extraKeys,displayOrder.slice(-2));
+    for(const key of order){
         const list=groups[key];
         if(!list||!list.length)continue;
         anyShown=true;
-        const c=COLORS[key]||{bg:'#999',fg:'#fff'};
+        let c=COLORS[key];
+        if(!c){
+            const sp=wsSplit(key);
+            const a=COLORS[sp.am]||{bg:'#999'}, b=COLORS[sp.pm]||{bg:'#999'};
+            c=(sp.am!==sp.pm)?{bg:`linear-gradient(90deg,${a.bg} 50%,${b.bg} 50%)`,fg:'#fff;text-shadow:0 0 3px #000'}:{bg:'#999',fg:'#fff'};
+        }
         html+=`<div style="border:1px solid var(--border);border-radius:10px;overflow:hidden;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.04);">`;
         html+=`<div style="padding:10px 14px;background:${c.bg};color:${c.fg};font-weight:700;font-size:14px;display:flex;justify-content:space-between;align-items:center;"><span>${esc(key)}</span><span style="background:rgba(255,255,255,0.28);padding:2px 10px;border-radius:12px;font-size:12px;">${list.length}명</span></div>`;
         html+='<div style="padding:10px 14px;font-size:13px;line-height:1.9;">';
