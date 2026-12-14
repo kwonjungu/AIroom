@@ -1043,6 +1043,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
     <!-- 번역기 헬퍼 (PDF/HWPX/HWP 공용) — JSZip 이후 로드 -->
     <script src="/lib/translate-quality.js"></script>
+    <script src="/lib/ai-schedule.js"></script>
     <script src="/lib/translate-autofit.js"></script>
     <script src="/lib/translate-hwpx.js"></script>
     <script src="/lib/translate-hwp.js"></script>
@@ -10932,6 +10933,8 @@ async function sendSchChat(){
     if(!msg)return;
     input.value='';
     appendSchMsg('user',msg);
+    // '등록해줘'·'네' 같은 동의는 AI 에 묻지 않고 등록 버튼과 같은 길로 처리
+    if(schPendingItems.length&&AiSchedule.isRegisterIntent(msg)){ await confirmSchRegister(); input.focus(); return; }
     schChat.push({role:'user',content:msg});
     await processSchAI();
     input.focus();
@@ -10941,44 +10944,7 @@ async function processSchAI(){
     const btn=document.getElementById('schSendBtn');
     btn.disabled=true;btn.textContent='⏳';
 
-    const today=new Date();
-    const year=today.getFullYear();
-    const systemPrompt=`당신은 한국 초등학교 학교 일정 등록 도우미입니다.
-오늘 날짜: ${today.toLocaleDateString('ko-KR',{year:'numeric',month:'long',day:'numeric',weekday:'long'})}
-올해 연도: ${year}
-
-할 일: 사용자가 준 텍스트·PDF·캡처 내용에서 학교 일정을 뽑아 학교 일정표 양식으로 정리한다.
-
-학교 일정표 양식(일정 하나 = 아래 칸):
-- date: "YYYY-MM-DD". 월·일만 있으면 ${year}년.
-- dept: 부서. 다음 중 하나만: ${SCH_DEPTS.filter(d=>d!=='기타').join(', ')}, 기타
-- title: 행사명만 짧게(부서·날짜·시간을 넣지 않음). 예: "본교 내빈방문(8명)", "학부모 상담주간"
-- startTime / endTime: "HH:MM" 24시간. 끝나는 시각을 모르면 endTime 은 ""
-- allDay: 하루 종일 행사일 때만 true (이때 startTime·endTime 은 "")
-- detail: 대상·장소·준비물 등 세부 내용. 없으면 ""
-- manager: 담당자. 원문에 없으면 ""
-
-가장 중요한 규칙 — 모르는 것은 지어내지 말고 묻는다:
-- 원문에서 확인되지 않는 dept 는 "" 로 둔다(추측해서 아무 부서나 넣지 말 것).
-- 원문에 시각이 없으면 startTime·endTime 은 "", allDay 는 false 로 둔다. 원문이 '종일'·'하루'·여러 날 행사처럼 분명할 때만 allDay:true.
-- 날짜가 분명하지 않은 일정(예: '다음 주 중', '추후 안내')은 목록에 넣지 말고 질문한다.
-- 빈칸이 하나라도 있으면 JSON 뒤에 "확인이 필요합니다:" 로 시작해 번호를 붙여 짧게 묻는다. 일정마다 무엇이 비었는지 적는다.
-  예) 1. 3/14 학부모 상담주간 — 부서와 시간을 알려 주세요(하루 종일이면 '종일').
-- 사용자가 답하면 그 값을 채운 전체 목록 JSON 을 다시 출력한다.
-
-출력 형식(일정이 있으면 반드시):
-===일정===
-[
-  {"date":"${year}-03-14","dept":"교무","title":"본교 내빈방문(8명)","startTime":"09:00","endTime":"10:40","allDay":false,"detail":"","manager":""}
-]
-===끝===
-
-그 밖의 규칙:
-- 이모지는 넣지 않는다.
-- JSON 앞에는 한 줄 안내(예: "다음 일정을 정리했습니다.")만.
-- 사용자가 "등록해줘", "네", "확인" 등으로 동의하면 ===등록=== 만 출력한다.
-- 수정 요청을 받으면 고친 전체 목록 JSON 을 같은 형식으로 다시 출력한다.`;
-
+    const systemPrompt=AiSchedule.buildPrompt({today:new Date(),depts:SCH_DEPTS});
     const messages=[{role:'system',content:systemPrompt},...schChat];
     const result=await callAI(messages,{temperature:0.3});
     btn.disabled=false;btn.textContent='전송';
@@ -10986,34 +10952,19 @@ async function processSchAI(){
     if(!result)return;
     schChat.push({role:'assistant',content:result});
 
-    // 일정 JSON 추출
-    const jsonMatch=result.match(/===일정===([\s\S]*?)===끝===/);
-    if(jsonMatch){
-        try{
-            const items=JSON.parse(jsonMatch[1].trim()).map(schNormalizeItem).filter(Boolean);
-            schPendingItems=items;
-            const beforeJson=result.split('===일정===')[0].trim();
-            const afterJson=result.split('===끝===')[1]?.trim()||'';
-            if(beforeJson) appendSchMsg('bot',beforeJson);
-            appendSchSchedulePreview(items);
-            if(afterJson) appendSchMsg('bot',afterJson);
-        }catch(e){
-            appendSchMsg('bot',result.replace(/===일정===[\s\S]*?===끝===/,'[일정 데이터 파싱 오류]'));
-        }
+    const parsed=AiSchedule.parseReply(result,SCH_DEPTS);
+    if(parsed.parseError){
+        appendSchMsg('bot',(parsed.before?parsed.before+'\n':'')+'[일정 데이터를 읽지 못했습니다. "다시 정리해 줘"라고 보내 주세요.]');
         return;
     }
-
-    // 등록 확인
-    if(result.includes('===등록===')){
-        const cleanMsg=result.replace('===등록===','').trim();
-        if(cleanMsg) appendSchMsg('bot',cleanMsg);
-        if(schPendingItems.length>0){
-            await confirmSchRegister();
-        }
+    if(parsed.items){
+        schPendingItems=parsed.items;
+        if(parsed.before) appendSchMsg('bot',parsed.before);
+        if(schPendingItems.length) appendSchSchedulePreview(schPendingItems);
+        if(parsed.after) appendSchMsg('bot',parsed.after);
         return;
     }
-
-    appendSchMsg('bot',result);
+    appendSchMsg('bot',parsed.before||result);
 }
 
 function appendSchMsg(type,text){
@@ -11031,30 +10982,8 @@ function appendSchMsg(type,text){
     area.scrollTop=area.scrollHeight;
 }
 
-// AI 가 준 일정 한 건을 학교 일정 양식으로 맞춘다. 모르는 칸은 비워 둔다(지어내지 않음).
-const SCH_HHMM=/^([01]\d|2[0-3]):[0-5]\d$/;
-function schNormalizeItem(it){
-    if(!it||typeof it!=='object')return null;
-    const date=/^\d{4}-\d{2}-\d{2}$/.test(String(it.date||''))?String(it.date):'';
-    // 예전 형식 "[부서]행사" 도 받는다
-    const sp=splitDept(it.text||'');
-    let dept=String(it.dept||sp.dept||'').replace(/[\[\]]/g,'').trim();
-    if(dept&&!SCH_DEPTS.includes(dept))dept='';
-    const title=String(it.title||sp.body||'').replace(/^\s*\[[^\]]*\]\s*/,'').replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu,'').trim();
-    if(!title)return null;
-    const allDay=it.allDay===true;
-    const startTime=!allDay&&SCH_HHMM.test(it.startTime||'')?it.startTime:'';
-    const endTime=startTime&&SCH_HHMM.test(it.endTime||'')&&it.endTime>startTime?it.endTime:'';
-    return {date,dept,title,allDay,startTime,endTime,detail:String(it.detail||'').trim(),manager:String(it.manager||'').trim()};
-}
-// 등록에 빠진 칸 목록
-function schMissing(it){
-    const m=[];
-    if(!it.date)m.push('날짜');
-    if(!it.dept)m.push('부서');
-    if(!it.allDay&&!it.startTime)m.push('시간');
-    return m;
-}
+const SCH_HHMM=AiSchedule.HHMM;
+const schMissing=AiSchedule.missing;
 function schPreviewRows(){
     const dow='일월화수목금토';
     return schPendingItems.map((it,i)=>{

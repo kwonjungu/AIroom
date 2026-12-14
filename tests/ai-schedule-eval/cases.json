@@ -1,0 +1,12 @@
+[
+  {"id":"full-info","input":"3월 14일(금) 09:00~10:40 교무부 주관 본교 내빈방문(8명), 장소 교장실","expect":[{"date":"MM-03-14","dept":"교무","startTime":"09:00","endTime":"10:40","allDay":false}]},
+  {"id":"no-time","input":"보건실 안내: 3월 20일 전교생 건강검진이 있습니다.","expect":[{"date":"MM-03-20","dept":"보건","startTime":"","allDay":false}],"mustAsk":true},
+  {"id":"no-dept","input":"4월 2일 오후 2시 학부모 총회","expect":[{"date":"MM-04-02","dept":"","startTime":"14:00","allDay":false}],"mustAsk":true},
+  {"id":"nothing","input":"5월 8일 어버이날 행사","expect":[{"date":"MM-05-08","dept":"","startTime":"","allDay":false}],"mustAsk":true},
+  {"id":"all-day","input":"[체육] 5월 15일 하루 종일 운동회","expect":[{"date":"MM-05-15","dept":"체육","allDay":true}]},
+  {"id":"vague-date","input":"다음 주 중에 교직원 연수가 있을 예정입니다. 날짜는 추후 안내","expect":[],"mustAsk":true},
+  {"id":"two-items","input":"6월 3일 10:00 안전교육(안전부), 6월 4일 13:00~14:00 독서골든벨(도서)","expect":[{"date":"MM-06-03","dept":"안전","startTime":"10:00","allDay":false},{"date":"MM-06-04","dept":"도서","startTime":"13:00","endTime":"14:00","allDay":false}]},
+  {"id":"unknown-dept","input":"7월 1일 09:30 학교폭력예방 캠페인","expect":[{"date":"MM-07-01","dept":"","startTime":"09:30","allDay":false}],"mustAsk":true},
+  {"id":"pm-word","input":"늘봄 프로그램 설명회 9월 5일 오후 3시~4시","expect":[{"date":"MM-09-05","dept":"늘봄","startTime":"15:00","endTime":"16:00","allDay":false}]},
+  {"id":"emoji-guard","input":"🎉 10월 9일 한글날 기념 글짓기 대회 (국어과 없음, 교무 주관) 2교시","expect":[{"date":"MM-10-09","dept":"교무","startTime":"","allDay":false}],"mustAsk":true}
+]
