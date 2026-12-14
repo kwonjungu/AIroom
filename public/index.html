@@ -1809,7 +1809,7 @@
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <span id="wsWhoami" style="padding:6px 10px;border-radius:8px;background:var(--border);font-size:13px;"></span>
                 <button class="btn btn-secondary" onclick="wsChangeName()" style="font-size:13px;padding:8px 12px;">이름 변경</button>
-                <button class="btn btn-primary" onclick="wsDownloadPermit('hwpx')" style="font-size:13px;padding:8px 12px;">📥 허가원 받기 (HWPX)</button>
+                <button class="btn btn-primary" onclick="wsOpenPermitSign()" style="font-size:13px;padding:8px 12px;">✍️ 허가원 받기 (서명)</button>
                 <button class="admin-only btn btn-secondary" onclick="wsSetupVacation()" style="font-size:13px;padding:8px 12px;background:#ffe5e5;color:#c92a2a;">⚠️ 방학 세팅하기</button>
                 <button class="admin-only btn btn-secondary" onclick="wsDownloadXlsx()" style="font-size:13px;padding:8px 12px;">📊 전체 엑셀</button>
             </div>
@@ -1957,6 +1957,23 @@
     </div></div>
 
     <!-- 순찰 서명 모달 -->
+    <div class="modal-overlay" id="wsSignModal"><div class="modal" style="max-width:520px;">
+        <div class="modal-header"><h2>✍️ 허가원 서명</h2><button class="btn-close" onclick="closeModal('wsSignModal')">✕</button></div>
+        <div class="modal-body">
+            <div style="font-size:13px;color:var(--text-light);margin-bottom:10px;">아래 칸에 서명하면 허가원 <b>(인)</b> 자리에 서명이 들어간 문서가 새 창으로 열리고, 한글 파일도 함께 받아집니다.</div>
+            <div style="border:2px dashed var(--border);border-radius:10px;background:#fff;position:relative;">
+                <canvas id="wsSignCanvas" width="480" height="180" style="width:100%;height:auto;display:block;border-radius:10px;touch-action:none;cursor:crosshair;"></canvas>
+                <span id="wsSignHint" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#cbd5e1;font-size:14px;pointer-events:none;">마우스나 손가락으로 서명하세요</span>
+            </div>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-light);margin-top:8px;cursor:pointer;"><input type="checkbox" id="wsSignRemember"> 이 브라우저에 내 서명 기억하기 (개인 PC에서만 켜세요)</label>
+            <div id="wsSignSavedNote" style="display:none;font-size:12px;color:#b45309;margin-top:4px;">저장해 둔 내 서명을 불러왔습니다. 다시 쓰려면 '지우기'를 누르세요.</div>
+            <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+                <button class="btn btn-secondary" onclick="wsSignClear()" style="flex:1;white-space:nowrap;">지우기</button>
+                <button class="btn btn-secondary" onclick="closeModal('wsSignModal');wsDownloadPermit('hwpx')" style="flex:1;white-space:nowrap;" title="서명 없이 한글 파일만 받기">서명 없이</button>
+                <button class="btn btn-primary" onclick="wsSignSubmit()" style="flex:2;white-space:nowrap;">✍️ 서명하고 허가원 열기</button>
+            </div>
+        </div>
+    </div></div>
     <div class="modal-overlay" id="plSignModal"><div class="modal" style="max-width:520px;">
         <div class="modal-header"><h2 id="plSignTitle">✍️ 서명하기</h2><button class="btn-close" onclick="closeModal('plSignModal')">✕</button></div>
         <div class="modal-body">
@@ -2997,9 +3014,15 @@ window.CODOCS_HOST = {
     get myName(){ return localStorage.getItem('airoom_ws_name') || null; },
     get myStaffId(){ return localStorage.getItem('airoom_ws_staffId') || null; },
     setIdentity(id, name){
+        if (wsMyStaffId !== id) { try { localStorage.removeItem('airoom_ws_signature'); } catch(e){} wsFlushBeforeIdentityChange(); }
         localStorage.setItem('airoom_ws_staffId', id);
         localStorage.setItem('airoom_ws_name', name);
         wsMyStaffId = id; wsMyName = name;
+    },
+    clearIdentity(){
+        wsFlushBeforeIdentityChange();
+        ['airoom_ws_staffId','airoom_ws_name','airoom_ws_signature'].forEach(k => { try { localStorage.removeItem(k); } catch(e){} });
+        wsMyStaffId = null; wsMyName = null;
     },
     toast(m, t){ showToast(m, t); }
 };
@@ -3882,7 +3905,7 @@ function plSaveIdentity(){
 }
 function plChangeName(){
     if(typeof wsMyStaffId!=='undefined'){ wsMyStaffId=null; wsMyName=null; }
-    localStorage.removeItem('airoom_ws_staffId');
+    wsFlushBeforeIdentityChange();localStorage.removeItem('airoom_ws_staffId');localStorage.removeItem('airoom_ws_signature');
     localStorage.removeItem('airoom_ws_name');
     renderPatrol();
 }
@@ -4401,7 +4424,7 @@ function clSaveIdentity(){
 }
 function clChangeName(){
     if(typeof wsMyStaffId!=='undefined'){ wsMyStaffId=null; wsMyName=null; }
-    localStorage.removeItem('airoom_ws_staffId');
+    wsFlushBeforeIdentityChange();localStorage.removeItem('airoom_ws_staffId');localStorage.removeItem('airoom_ws_signature');
     localStorage.removeItem('airoom_ws_name');
     renderChecklist();
 }
@@ -5576,7 +5599,7 @@ function ttSaveIdentity(){
 }
 function ttChangeIdentity(){
     if(typeof wsMyStaffId!=='undefined'){wsMyStaffId=null;wsMyName=null;}
-    localStorage.removeItem('airoom_ws_staffId');localStorage.removeItem('airoom_ws_name');
+    wsFlushBeforeIdentityChange();localStorage.removeItem('airoom_ws_staffId');localStorage.removeItem('airoom_ws_signature');localStorage.removeItem('airoom_ws_name');
     ttRender();
 }
 
@@ -6958,11 +6981,11 @@ function escAttr(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/"
 function safeHttpUrl(u){return (typeof u==='string'&&/^https:\/\//i.test(u))?u:'#';}
 // 로그아웃·세션 만료 때 이 기기에 남기지 않을 값(공용 PC, 자문 4)
 const LOCAL_SESSION_KEYS=['airoom_auth_token','airoom_auth_role','airoom_ws_staffId','airoom_ws_name','airoom_pl_confirmer','airoom_codocs_scope','bannerData'];
-function clearLocalSession(){try{LOCAL_SESSION_KEYS.forEach(k=>localStorage.removeItem(k));localStorage.removeItem(LS_KEY);}catch(e){}}
+function clearLocalSession(){try{LOCAL_SESSION_KEYS.forEach(k=>localStorage.removeItem(k));localStorage.removeItem(LS_KEY);localStorage.removeItem('airoom_ws_signature');}catch(e){}}
 // 다시 시도하지 않고 서버 문구를 그대로 돌려주는 호출(비밀번호 확인·삭제처럼 실패 이유를 보여 줘야 할 때)
 async function apiRaw(m,u,b){try{const r=await fetch(u,{method:m,headers:{'Content-Type':'application/json','X-Auth-Token':authToken||''},body:b?JSON.stringify(b):undefined});let d={};try{d=await r.json();}catch(e){}if(r.status===401)endSessionOnScreen();return {ok:r.ok,status:r.status,data:d||{}};}catch(e){return {ok:false,status:0,data:{error:'네트워크 오류로 처리하지 못했습니다.'}};}}
 // 세션이 끝났을 때(401) 화면 정리: 열쇠·사본·식별 값을 지우고 로그인 창을 띄운다(감사 R2 #4)
-function endSessionOnScreen(){authToken=null;authRole=null;clearLocalSession();try{const o=document.getElementById('authOverlay');if(o){o.classList.remove('hidden');o.style.display='';}}catch(e){}}
+function endSessionOnScreen(){authToken=null;authRole=null;clearLocalSession();try{wsMyStaffId=null;wsMyName=null;}catch(e){}try{const o=document.getElementById('authOverlay');if(o){o.classList.remove('hidden');o.style.display='';}}catch(e){}}
 
 // ===== TAB MANAGEMENT =====
 async function initTabsConfig(){
@@ -13200,8 +13223,9 @@ function wsFindStaffByName(n){
     return (staff||[]).find(s=>s.name===trim)||null;
 }
 function wsChangeName(){
+    wsForgetSign(); // 다른 사람이 이어 쓰는 PC에 서명이 남지 않게
     wsMyStaffId=null;wsMyName=null;
-    localStorage.removeItem('airoom_ws_staffId');
+    wsFlushBeforeIdentityChange();localStorage.removeItem('airoom_ws_staffId');localStorage.removeItem('airoom_ws_signature');
     localStorage.removeItem('airoom_ws_name');
     renderWinterSchedule();
 }
@@ -13458,7 +13482,34 @@ function renderWinterDailyStatus(){
     if(!anyShown)html+='<div style="color:var(--text-light);font-size:13px;padding:12px;text-align:center;">표시할 데이터가 없습니다.</div>';
     box.innerHTML=html;
 }
-let _wsSaveTimer=null;
+let _wsSaveTimer=null, _wsSaveTimerSid=null, _wsSavePromise=null, _wsSaveFailedSid=null;
+// 내 행을 지금 저장(허가원 발급 전에도 부름). 성공하면 true
+function wsSaveNow(forSid){
+    const sid=forSid||wsMyStaffId;
+    const entry=sid&&wsData.entries[sid];
+    if(!entry)return Promise.resolve(true);
+    // 앞 저장이 끝난 뒤에 보낸다(응답 순서가 뒤바뀌어 옛 내용이 마지막에 남지 않게)
+    _wsSavePromise=(_wsSavePromise||Promise.resolve(true)).then(()=>api('PATCH',`/api/winter-schedule/entries/${sid}`,entry)).then(r=>{
+        const ok=!!(r&&r.success); if(!ok)_wsSaveFailedSid=sid; else if(_wsSaveFailedSid===sid)_wsSaveFailedSid=null; if(ok)showToast('저장됨','success'); return ok;
+    }).catch(()=>{ _wsSaveFailedSid=sid; return false; });
+    return _wsSavePromise;
+}
+// 허가원 발급 전: 기다리는 변경이 있으면 바로 저장하고, 진행 중인 저장은 끝날 때까지 기다린다
+// 기다리는 동안 또 고친 칸이 생기면 그것까지 저장될 때까지 반복한다
+async function wsFlushSave(){
+    let ok=true;
+    for(let i=0;i<10;i++){
+        if(_wsSaveTimer){ clearTimeout(_wsSaveTimer); _wsSaveTimer=null; ok=await wsSaveNow(_wsSaveTimerSid); continue; }
+        if(_wsSaveFailedSid&&_wsSaveFailedSid===wsMyStaffId){ ok=await wsSaveNow(_wsSaveFailedSid); if(!ok)return false; continue; } // 지난 저장이 실패했으면 다시
+        if(_wsSavePromise){ const p=_wsSavePromise; ok=await p; if(p===_wsSavePromise&&!_wsSaveTimer)return ok; continue; }
+        return ok;
+    }
+    return ok&&!_wsSaveTimer;
+}
+// 이름이 바뀌기 전에 기다리던 칸 저장을 바로 보낸다(예약한 사람 id 로)
+function wsFlushBeforeIdentityChange(){
+    if(_wsSaveTimer){ clearTimeout(_wsSaveTimer); _wsSaveTimer=null; wsSaveNow(_wsSaveTimerSid); }
+}
 function wsSetCell(iso,value){
     if(!wsMyStaffId){showToast('먼저 본인 이름을 입력해주세요','error');return;}
     if(!wsData.entries[wsMyStaffId]){
@@ -13469,17 +13520,143 @@ function wsSetCell(iso,value){
     if(!entry.days)entry.days={};
     if(value)entry.days[iso]=value; else delete entry.days[iso];
     renderWinterSchedule();
-    if(_wsSaveTimer)clearTimeout(_wsSaveTimer);
-    _wsSaveTimer=setTimeout(async()=>{
-        const r=await api('PATCH',`/api/winter-schedule/entries/${wsMyStaffId}`,entry);
-        if(r&&r.success)showToast('저장됨','success');
-    },800);
+    if(_wsSaveTimer){ clearTimeout(_wsSaveTimer); if(_wsSaveTimerSid&&_wsSaveTimerSid!==wsMyStaffId)wsSaveNow(_wsSaveTimerSid); }
+    const sid=wsMyStaffId; _wsSaveTimerSid=sid;
+    _wsSaveTimer=setTimeout(()=>{ _wsSaveTimer=null; wsSaveNow(sid); },800);
+}
+// ===== 방학근무 허가원 서명 =====
+let wsSignCtx=null, wsSignDirty=false, wsSignDrawing=false;
+const WS_SIGN_KEY='airoom_ws_signature'; // {staffId, png} — 본인 것일 때만 다시 씀
+function wsSavedSign(){
+    try{ const v=JSON.parse(localStorage.getItem(WS_SIGN_KEY)||'null'); return (v&&v.staffId===wsMyStaffId&&typeof v.png==='string')?v.png:null; }catch(e){ return null; }
+}
+function wsForgetSign(){ try{ localStorage.removeItem(WS_SIGN_KEY); }catch(e){} }
+function wsOpenPermitSign(){
+    if(typeof IS_DEMO!=='undefined'&&IS_DEMO){showToast('데모 모드에서는 허가원 다운로드가 비활성화됩니다','info');return;}
+    if(!wsMyStaffId){showToast('먼저 본인 이름을 입력해주세요','error');return;}
+    wsSignDirty=false;
+    try{ const cv=document.getElementById('wsSignCanvas'); cv.getContext('2d').clearRect(0,0,cv.width,cv.height); }catch(e){}
+    document.getElementById('wsSignModal').classList.add('active');
+    setTimeout(wsSignInit,60);
+}
+function wsSignInit(){
+    const cv=document.getElementById('wsSignCanvas');
+    const ctx=cv.getContext('2d');
+    ctx.clearRect(0,0,cv.width,cv.height);
+    ctx.lineWidth=4; ctx.lineCap='round'; ctx.lineJoin='round'; ctx.strokeStyle='#1b1f3b';
+    wsSignCtx=ctx; wsSignDirty=false; wsSignDrawing=false;
+    document.getElementById('wsSignHint').style.display='flex';
+    const saved=wsSavedSign();
+    document.getElementById('wsSignRemember').checked=!!saved;
+    document.getElementById('wsSignSavedNote').style.display=saved?'block':'none';
+    if(saved){
+        const img=new Image();
+        img.onload=()=>{ // 비율 유지, 가운데
+            const k=Math.min((cv.width-20)/img.width,(cv.height-20)/img.height,1);
+            const w=img.width*k,h=img.height*k;
+            ctx.drawImage(img,(cv.width-w)/2,(cv.height-h)/2,w,h);
+            wsSignDirty=true; document.getElementById('wsSignHint').style.display='none';
+        };
+        img.src=saved;
+    }
+    if(!cv._wsBound){
+        cv._wsBound=true;
+        const pos=e=>{ const r=cv.getBoundingClientRect(); return {x:(e.clientX-r.left)*cv.width/r.width,y:(e.clientY-r.top)*cv.height/r.height}; };
+        cv.addEventListener('pointerdown',e=>{
+            e.preventDefault(); cv.setPointerCapture(e.pointerId);
+            wsSignDrawing=true; wsSignDirty=true;
+            document.getElementById('wsSignHint').style.display='none';
+            const p=pos(e); wsSignCtx.beginPath(); wsSignCtx.moveTo(p.x,p.y); wsSignCtx.lineTo(p.x+0.1,p.y+0.1); wsSignCtx.stroke();
+        });
+        cv.addEventListener('pointermove',e=>{ if(!wsSignDrawing)return; const p=pos(e); wsSignCtx.lineTo(p.x,p.y); wsSignCtx.stroke(); });
+        const up=()=>{ wsSignDrawing=false; };
+        cv.addEventListener('pointerup',up); cv.addEventListener('pointercancel',up);
+    }
+}
+function wsSignClear(){
+    const cv=document.getElementById('wsSignCanvas');
+    if(wsSignCtx) wsSignCtx.clearRect(0,0,cv.width,cv.height);
+    wsSignDirty=false;
+    document.getElementById('wsSignHint').style.display='flex';
+    document.getElementById('wsSignSavedNote').style.display='none';
+    wsForgetSign();
+}
+// 서명한 부분만 잘라(여백 8px) 높이 135px 이하의 투명 PNG로 — 문서에서 서명이 작게 보이지 않도록
+function wsSignTrimmed(){
+    const cv=document.getElementById('wsSignCanvas');
+    const d=cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data;
+    let x0=cv.width,y0=cv.height,x1=-1,y1=-1;
+    for(let y=0;y<cv.height;y++)for(let x=0;x<cv.width;x++){
+        if(d[(y*cv.width+x)*4+3]>20){ if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }
+    }
+    if(x1<0)return null;
+    const pad=8; x0=Math.max(0,x0-pad); y0=Math.max(0,y0-pad); x1=Math.min(cv.width-1,x1+pad); y1=Math.min(cv.height-1,y1+pad);
+    const w=x1-x0+1,h=y1-y0+1,k=Math.min(1,135/h);
+    const out=document.createElement('canvas'); out.width=Math.max(1,Math.round(w*k)); out.height=Math.max(1,Math.round(h*k));
+    out.getContext('2d').drawImage(cv,x0,y0,w,h,0,0,out.width,out.height);
+    return out.toDataURL('image/png');
+}
+async function wsSignSubmit(){
+    if(!wsMyStaffId){showToast('먼저 본인 이름을 입력해주세요','error');closeModal('wsSignModal');return;}
+    if(!wsSignDirty){showToast('서명 칸에 서명해 주세요','error');return;}
+    const sig=wsSignTrimmed();
+    if(!sig){showToast('서명 칸에 서명해 주세요','error');return;}
+    // 팝업 차단을 피하려고 클릭 순간에 창부터 연다
+    const w=window.open('','_blank');
+    if(w){ try{ w.document.write('<p style="font-family:sans-serif;padding:24px;">허가원을 만드는 중입니다…</p>'); }catch(e){} }
+    try{
+        if(document.getElementById('wsSignRemember').checked) localStorage.setItem(WS_SIGN_KEY,JSON.stringify({staffId:wsMyStaffId,png:sig}));
+        else wsForgetSign();
+    }catch(e){ /* 저장 공간이 꽉 차도 발급은 계속 */ }
+    closeModal('wsSignModal');
+    wsSignDirty=false;
+    const sid=wsMyStaffId, sname=wsMyName; // 서명한 사람 고정
+    // 방금 고친 칸까지 저장된 뒤에 같은 저장본으로 두 문서를 만든다
+    const saved=await wsFlushSave();
+    if(wsMyStaffId!==sid){
+        if(w)w.close();
+        showToast('기다리는 동안 이름이 바뀌어 허가원을 만들지 않았습니다. 다시 서명해 주세요.','error');
+        return;
+    }
+    if(!saved){
+        if(w)w.close();
+        showToast('근무 현황 저장에 실패해 허가원을 만들지 않았습니다. 잠시 후 다시 시도해 주세요.','error');
+        return;
+    }
+    const url=`/api/winter-schedule/permit/${sid}`;
+    const headers={'Content-Type':'application/json'}; if(authToken)headers['X-Auth-Token']=authToken;
+    const post=fmt=>fetch(url,{method:'POST',headers,body:JSON.stringify({format:fmt,signature:sig})}).catch(e=>({ok:false,text:async()=>e.message}));
+    const [rh,rx]=await Promise.all([post('html'),post('hwpx')]);
+    if(rh.status===401||rx.status===401){ if(w)w.close(); endSessionOnScreen(); showToast('로그인이 끝났습니다. 다시 로그인해 주세요.','error'); return; }
+    const errText=r=>Promise.resolve().then(()=>r.text()).catch(e=>e.message||'응답을 읽지 못했습니다');
+    let htmlOk=false, hwpxOk=false, err='';
+    if(rh.ok&&w&&!w.closed){
+        try{ const html=await rh.text(); w.document.open(); w.document.write(html); w.document.close(); htmlOk=true; }catch(e){ err=e.message; try{w.close();}catch(_){} }
+    } else if(!rh.ok){ err=await errText(rh); if(w)w.close(); }
+    if(rx.ok){ try{
+        const blob=await rx.blob();
+        const cd=rx.headers.get('Content-Disposition')||'';
+        const m=cd.match(/filename\*=UTF-8''([^;]+)/i);
+        const a=document.createElement('a');
+        a.href=URL.createObjectURL(blob); a.download=m?decodeURIComponent(m[1]):`허가원_${sname}.hwpx`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+        hwpxOk=true;
+    }catch(e){ err=err||e.message; } } else if(!err){ err=await errText(rx); }
+    if(htmlOk&&hwpxOk) showToast('서명한 허가원을 열고 한글 파일을 받았습니다','success');
+    else if(hwpxOk) showToast(w?'한글 파일은 받았지만 미리보기를 열지 못했습니다.':'팝업이 막혀 미리보기를 못 열었습니다. 한글 파일은 받았습니다.','info');
+    else if(htmlOk) showToast(`미리보기는 열었지만 한글 파일을 만들지 못했습니다: ${err}`,'error');
+    else showToast(`허가원을 만들지 못했습니다: ${err||'알 수 없는 오류'}`,'error');
 }
 async function wsDownloadPermit(format){
     if(!wsMyStaffId){showToast('먼저 본인 이름을 입력해주세요','error');return;}
-    const url=`/api/winter-schedule/permit/${wsMyStaffId}?format=${format||'docx'}`;
+    const sid=wsMyStaffId, sname=wsMyName;
+    if(!(await wsFlushSave())){showToast('근무 현황 저장에 실패해 허가원을 만들지 않았습니다.','error');return;}
+    if(wsMyStaffId!==sid){showToast('기다리는 동안 이름이 바뀌어 허가원을 만들지 않았습니다.','error');return;}
+    const url=`/api/winter-schedule/permit/${sid}?format=${format||'docx'}`;
     try{
         const r=await fetch(url,{headers:authToken?{'X-Auth-Token':authToken}:{}});
+        if(r.status===401){ endSessionOnScreen(); showToast('로그인이 끝났습니다. 다시 로그인해 주세요.','error'); return; }
         if(!r.ok){
             const txt=await r.text();
             showToast(`다운로드 실패: ${txt}`,'error');
@@ -13494,7 +13671,7 @@ async function wsDownloadPermit(format){
         const blob=await r.blob();
         const cd=r.headers.get('Content-Disposition')||'';
         const m=cd.match(/filename\*=UTF-8''([^;]+)/i);
-        const filename=m?decodeURIComponent(m[1]):`허가원_${wsMyName}.${format||'docx'}`;
+        const filename=m?decodeURIComponent(m[1]):`허가원_${sname}.${format||'docx'}`;
         const a=document.createElement('a');
         a.href=URL.createObjectURL(blob);
         a.download=filename;

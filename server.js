@@ -1655,10 +1655,55 @@ app.get('/api/weather', requireAuth, async (req, res) => {
 // 허가원 다운로드 — 기본 DOCX (Word). HWPX는 ?format=hwpx 쿼리.
 // 허가원 HWPX 다운로드. DOCX/HTML은 더 이상 서비스에서 노출하지 않지만,
 // ?format=docx/html 쿼리로 호출하면 여전히 폴백을 생성해준다 (레거시 호출 보호용).
-app.get('/api/winter-schedule/permit/:staffId', requireAuth, async (req, res) => {
+// 허가원: GET(서명 없음) / POST {format, signature: PNG dataURL}(서명을 '(인)' 위에 넣음)
+// 서명은 저장하지 않고 이번 문서를 만드는 데만 쓴다.
+app.get('/api/winter-schedule/permit/:staffId', requireAuth, (req, res) => {
+    const fmt = String(typeof req.query.format === 'string' ? req.query.format : 'hwpx').toLowerCase();
+    if (!PERMIT_FORMATS.has(fmt)) return res.status(400).json({ error: '허가원 형식이 올바르지 않습니다.' });
+    return sendWinterPermit(req, res, fmt, null);
+});
+const PERMIT_FORMATS = new Set(['hwpx', 'docx', 'html']);
+app.post('/api/winter-schedule/permit/:staffId', requireAuth, (req, res) => {
+    const body = req.body || {};
+    const fmt = String(body.format == null ? 'hwpx' : body.format).toLowerCase();
+    if (!PERMIT_FORMATS.has(fmt)) return res.status(400).json({ error: '허가원 형식이 올바르지 않습니다.' });
+    if (body.signature != null && typeof body.signature !== 'string') {
+        return res.status(400).json({ error: '서명 그림 형식이 올바르지 않습니다. 다시 서명해 주세요.' });
+    }
+    const sig = typeof body.signature === 'string' ? body.signature.trim() : '';
+    if (sig && !isValidSignaturePng(sig)) {
+        return res.status(400).json({ error: '서명 그림 형식이 올바르지 않습니다. 다시 서명해 주세요.' });
+    }
+    return sendWinterPermit(req, res, fmt, sig || null);
+});
+// 서명: PNG dataURL, 300KB 이하, PNG 머리·IHDR 이 맞고 가로세로 1~2000px 일 때만
+function isValidSignaturePng(sig) {
+    const m = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/.exec(sig);
+    if (!m || m[1].length > 400000) return false;
+    const buf = Buffer.from(m[1], 'base64');
+    if (buf.length < 33 || buf.length > 300 * 1024) return false;
+    if (buf.readUInt32BE(0) !== 0x89504e47 || buf.readUInt32BE(4) !== 0x0d0a1a0a) return false;
+    if (buf.toString('latin1', 12, 16) !== 'IHDR') return false;
+    const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
+    if (!(w >= 1 && h >= 1 && w <= 2000 && h <= 2000)) return false;
+    // 청크를 끝까지 따라가 IDAT 를 모으고 IEND 로 끝나는지, IDAT 가 실제로 풀리는지 확인(잘린 PNG 거절)
+    const idat = [];
+    let off = 8, ended = false;
+    while (off + 12 <= buf.length) {
+        const len = buf.readUInt32BE(off), type = buf.toString('latin1', off + 4, off + 8);
+        if (off + 12 + len > buf.length) return false;
+        if (type === 'IDAT') idat.push(buf.subarray(off + 8, off + 8 + len));
+        off += 12 + len;
+        if (type === 'IEND') { ended = true; break; }
+    }
+    if (!ended || !idat.length) return false;
+    // 압축 폭탄 막기: 풀린 크기는 가로세로 2000px RGBA 상한(+행 필터 바이트) 안이어야 한다
+    try { require('zlib').inflateSync(Buffer.concat(idat), { maxOutputLength: (w * 4 + 1) * h + 1024 }); } catch (e) { return false; }
+    return true;
+}
+async function sendWinterPermit(req, res, format, signature) {
     try {
         const { staffId } = req.params;
-        const format = (req.query.format || 'hwpx').toLowerCase();
         const [ws, staff] = await Promise.all([
             readData('winter-schedule.json'),
             readData('staff.json')
@@ -1677,9 +1722,10 @@ app.get('/api/winter-schedule/permit/:staffId', requireAuth, async (req, res) =>
             applyDate: entry.applyDate,
             days: entry.days || {},
             config: (ws && ws.config) || null, // 달력 범위 + 주말·공휴일 자동 집계용
-            fortyOnePeriods: entry.fortyOnePeriods,
+            // 기간표·합계는 항상 days 에서 계산한다(저장된 덮어쓰기는 두 표를 어긋나게 할 수 있어 쓰지 않음)
             workPeriods: entry.workPeriods,
-            summary: entry.summary,
+
+            signature,
         };
 
         const safeName = name.replace(/[^가-힣A-Za-z0-9_-]/g, '_');
@@ -1710,7 +1756,7 @@ app.get('/api/winter-schedule/permit/:staffId', requireAuth, async (req, res) =>
         console.error('permit gen error:', e);
         res.status(500).json({ error: e.message });
     }
-});
+}
 
 // 전체 일정 엑셀 export (색 포함) — 인증된 사용자
 app.get('/api/winter-schedule/xlsx', requireAuth, async (req, res) => {

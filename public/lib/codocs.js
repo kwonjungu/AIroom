@@ -643,7 +643,7 @@ function handle(action, el) {
             if (!m) { toast(`"${n}" 은(는) 명부에 없습니다`, 'error'); return; }
             const h = HOST();
             if (h.setIdentity) h.setIdentity(m.id, m.name);
-            else { localStorage.setItem('airoom_ws_staffId', m.id); localStorage.setItem('airoom_ws_name', m.name); }
+            else { if (localStorage.getItem('airoom_ws_staffId') !== m.id) localStorage.removeItem('airoom_ws_signature'); localStorage.setItem('airoom_ws_staffId', m.id); localStorage.setItem('airoom_ws_name', m.name); }
             localStorage.removeItem('airoom_codocs_scope');
             toast(`${m.name} 님으로 설정했습니다`, 'success');
             render(); startBeat();
@@ -883,12 +883,14 @@ function openIdentityModal() {
                 if (!m) { toast(`"${n}" 은(는) 명부에 없습니다`, 'error'); return; }
                 const h = HOST();
                 if (h.setIdentity) h.setIdentity(m.id, m.name);
-                else { localStorage.setItem('airoom_ws_staffId', m.id); localStorage.setItem('airoom_ws_name', m.name); }
+                else { if (localStorage.getItem('airoom_ws_staffId') !== m.id) localStorage.removeItem('airoom_ws_signature'); localStorage.setItem('airoom_ws_staffId', m.id); localStorage.setItem('airoom_ws_name', m.name); }
                 localStorage.setItem('airoom_codocs_scope', body.querySelector('#cdMScope').value);
                 close(); render(); startBeat();
             });
             body.querySelector('[data-act=clear]').addEventListener('click', () => {
-                localStorage.removeItem('airoom_ws_staffId'); localStorage.removeItem('airoom_ws_name');
+                const h = HOST();
+                if (h.clearIdentity) h.clearIdentity();
+                else { localStorage.removeItem('airoom_ws_staffId'); localStorage.removeItem('airoom_ws_name'); localStorage.removeItem('airoom_ws_signature'); }
                 localStorage.removeItem('airoom_codocs_scope');
                 close(); leave(); render();
             });

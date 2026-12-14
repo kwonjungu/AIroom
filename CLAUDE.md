@@ -275,8 +275,28 @@ AIroom/
 - **관리자 기능**: 기존 `관리 버튼(body.admin-mode)` 토글 패턴 재사용 → "방학 세팅하기" 버튼. **기존 entries 전부 삭제되므로 강한 경고 후 실행**
 - **본인 식별**: 이름 입력 → `staff.json`과 매칭 → LocalStorage 캐시. 다른 PC에서도 같은 이름 입력하면 Redis에서 복구 가능 (이름 = 복구 키, 비밀번호 없음)
 - **공휴일**: `date.nager.at/api/v3/PublicHolidays/{year}/KR` 프록시 (키 불필요)
-- **반일 혼합 코드**: `오전근무/오후41조` 하나만
-- **드롭다운 메뉴**: 근무 / 출장 / 출장연수(별도) / 41조연수 / 연가 / 기타 / 오전근무·오후41조 / 토·일·공휴일(자동)
+- **반반 입력**: 칸마다 오전/오후 드롭다운 두 개. 저장 값은 하루 한 문자열 — 전일은 '근무' 등 그대로, 반반은 '오전{A}/오후{B}'(41조연수는 '41조'로 축약, 예전 '오전근무/오후41조'와 같은 형식이라 호환). 함수 `wsSplit`/`wsJoin`/`wsSetHalf`(public/index.html). 오전을 바꾸면 오후가 오전과 같았을 때 같이 바뀜, '-'는 그날 삭제
+- **드롭다운 값**: 근무 / 출장 / 출장연수 / 41조연수 / 연가 / 기타 (오전·오후 각각) / 토·일·공휴일(자동)
+
+### 집계·한 장 맞추기 (lib/hwpx.js)
+- 값 정규화 `normalizeDayValue`: 오전·오후가 같은 반반('오전41조/오후41조' 등)은 종일 값으로 취급, 집계·기간표·달력 공통. 조회는 hasOwn('toString' 같은 값에 안전)
+- `summarize`: 근무·출장 + 41조 조합은 순서 무관 '근무/41조' 칸 1일, 그 밖의 반반은 각 0.5일
+- 41조 기간표(`buildFortyOnePeriods`): 종일 41조 연속 구간 + 반나절 41조를 `M.D(오전)`·`M.D(오후)` 0.5일 행으로 날짜순. 근무·출장+41조 섞인 날은 근무/41조 칸이라 넣지 않음 → 기간표 계 = 합계표 41조연수 (2026-12-14 사용자 결정)
+- HWPX 한 장 맞추기: 달력 6주 초과 시 1단계(상태행 1800·위아래 여백 10mm), 41조 기간 7줄 초과까지면 2단계(1450·8mm). 실측: 10주 + 기간 11줄까지 1쪽, 12줄부터 2쪽
+- DOCX·HTML은 행 수 기반 3단계 밀도(표 9pt 이상)
+
+### 서명 허가원
+- 흐름: '✍️ 허가원 받기 (서명)' → 서명 창(`wsSignModal`) → 서명 부분만 잘라 PNG → 먼저 내 행 저장(`wsFlushSave`) → `POST /api/winter-schedule/permit/:staffId` `{format, signature}` → HTML(새 창, (인) 위 서명)과 HWPX(다운로드) 동시 발급. 서명은 서버에 저장 안 함
+- 서버 검증 `isValidSignaturePng`(PNG 머리·IHDR·청크 끝까지·IEND·IDAT 압축 풀림·300KB·2000px, 문자열 아니면 400). 허가원 기간표·합계는 항상 days에서 계산 — 저장된 entry.summary·fortyOnePeriods 덮어쓰기는 서버가 넘기지 않음
+- 브라우저 기억: 기본 꺼짐, localStorage `airoom_ws_signature` = {staffId, png}, 본인 것만 복원. 지우기·모든 메뉴의 이름 변경(`airoom_ws_staffId` 지우는 곳 전부)·`clearLocalSession`·발급 중 401 때 삭제
+- 형식은 hwpx·docx·html만(그 밖은 400). PNG 압축 해제는 가로세로 기준 상한(압축 폭탄 방지)
+- 저장 예약은 예약한 사람 id로 보냄(이름을 바꿔도 남의 행에 저장 안 됨), `wsFlushSave`는 기다리는 사이 새로 고친 칸까지 반복 저장. 함께 만드는 문서의 이름 변경·지우기도 `CODOCS_HOST.setIdentity/clearIdentity`로 서명·메모리 신원 정리, 세션 종료 시 `wsMyStaffId` 비움
+- 발급은 서명한 staffId를 고정하고, 저장(PATCH, 직렬화·실패 시 재시도)을 기다리는 사이 이름이 바뀌면 취소
+- HWPX 서명: `BinData/sign1.png` + content.hpf item(isEmbeded, md5 hashkey) + `hp:pic`(글 앞으로, flowWithText=1, vertAlign=CENTER, horzOffset은 서명 줄 글자 폭 어림으로 '(인)' 중심). 같은 방식이 `lib/recruitment/hwpx.js`에 있음. DOCX에는 서명 없음
+
+### 테스트·렌더 확인
+- `node --test tests/winter-half.test.js` (npm test 에 안 들어감)
+- 렌더 확인: `_check/opus-hwp-render.py <폴더>` (한글 COM → PDF/PNG, _check 는 gitignore)
 
 ### 데이터 스키마 (Redis `winter-schedule`)
 ```json
@@ -378,7 +398,7 @@ AIroom/
 - [ ] 허가원 3종 다운로드 각각 동작 확인 (한글/Word/크롬 브라우저 열기)
 - [ ] 관리자 전체 엑셀 다운로드 확인
 - [ ] 행 추가 대량 케이스 (8+5) 한글에서 실제 열림 확인 (로컬 test-output-v2.hwpx로는 확인됨)
-- [ ] UI 세부 다듬기: 연수내용/장소/비고 입력 필드 (현재 API 스키마엔 있지만 UI 미노출), 모바일 대응, 반일 혼합 UX 개선
+- [ ] UI 세부 다듬기: 연수내용/장소/비고 입력 필드 (현재 API 스키마엔 있지만 UI 미노출), 모바일 대응, ~~반일 혼합 UX 개선~~ (해결: 오전/오후 드롭다운)
 - [ ] 권한 제한 실제 검증: "이름 입력"만으로 다른 교직원 데이터 덮어쓰기 가능한 문제 (접근 코드가 공유라 현재 의도된 설계)
 
 ---
