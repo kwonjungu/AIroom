@@ -3754,7 +3754,7 @@ function renderWinterSchedule(){
             const bgColor=autoHol?'#D9D9D9':(st.bg||'transparent');
             const fgColor=autoHol?'#000':(st.fg||'#000');
             if(isMe&&!isHol){
-                let opts=WS_STATUSES.map(o=>`<option value="${o.value}"${o.value===val?' selected':''}>${o.label}</option>`).join('');
+                let opts=WS_STATUSES.map(o=>`<option value="${o.value}"${o.value===val?' selected':''} style="background:#fff;color:#222;">${o.label}</option>`).join('');
                 bodyHtml+=`<td style="padding:0;border:1px solid var(--border);background:${bgColor};color:${fgColor};"><select onchange="wsSetCell('${iso}',this.value)" style="width:100%;padding:4px 2px;background:transparent;color:inherit;border:none;font-size:10px;outline:none;cursor:pointer;">${opts}</select></td>`;
             } else {
                 bodyHtml+=`<td style="padding:4px 2px;border:1px solid var(--border);background:${bgColor};color:${fgColor};text-align:center;font-size:10px;">${autoHol?'':(st.label==='-'?'':st.label)}</td>`;
