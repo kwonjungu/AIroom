@@ -373,7 +373,8 @@ async function getAuthCodes() {
 }
 
 // 로그인 (인증코드 검증 + 브루트포스 방어)
-app.post('/api/auth/login', rateLimit('auth-login', 10, 60000), loginLockGate, async (req, res) => {
+// 학교는 교직원 전체가 공인 IP 하나를 쓴다: 30명이 1분 안에 로그인해도 막히지 않게 분당 60번(2026-12-14 점검 D02). 틀린 시도 잠금(loginLockGate)은 그대로.
+app.post('/api/auth/login', rateLimit('auth-login', 60, 60000), loginLockGate, async (req, res) => {
     if (isCopyNs()) return res.json({ success: true, token: 'copy-demo', role: 'admin', copy: true });
     const { code } = req.body;
     if (!code) return res.status(400).json({ error: '인증 코드를 입력해주세요.' });
