@@ -291,6 +291,140 @@ app.use(async (req, res, next) => {
     if (COPY_AI.test(p) && !(await copyAiAllowed(req.ip || ''))) return res.status(429).json({ error: '시연용 카피본은 AI 요청이 분당 5회로 제한됩니다. 잠시 후 다시 시도해 주세요.', copy: true });
     next();
 });
+// ===== 한 번만 하는 명단 정리 (2026-12-15, 겨울방학 근무에 전 교직원 포함) =====
+// 운영 데이터에 직접 들어갈 수 없어(접근 코드) 배포 뒤 첫 API 요청에서 서버가 한 번만 한다.
+//  - Redis 원본을 직접 읽는다(readData 는 실패 시 defaults 로 대신하고, 키가 없으면 defaults 를 써 넣으므로 쓰지 않는다)
+//    읽기·백업이 하나라도 실패하면 아무것도 바꾸지 않고, 그동안 쓰기 요청(GET 외)은 503 으로 막는다
+//  - 바꾸기 전 원본(확장 명단·방학근무)을 backup:*:2026-12-15 키에 먼저 남긴다(NX — 첫 원본 유지)
+//  - 확장 명단: 윤광호(주무관) 빼고 그 순번에 이수병(주무관, 새 id) 추가, 박혜선 직위 → 행정계장
+//  - 방학근무(winter-schedule)는 백업만 하고 고치지 않는다
+//  - 끝나면 migration:* 표시를 남겨 다시 돌지 않는다(나중에 관리자가 명단을 고쳐도 되돌리지 않음)
+//  - Redis 가 없는 로컬(파일 모드)에서는 돌지 않는다(defaults 에 이미 반영)
+const ROSTER_MIGRATION_KEY = 'migration:ws-roster-2026-12-15';
+const LSB_ID = 's20261215lsb'; // 이수병 — 다른 명부·기록 id 와 겹치지 않는 고정 id(defaults 와 같음)
+let rosterMigrationDone = false, rosterMigrationRunning = null; // redis 는 아래에서 만들어지므로 여기서 읽지 않는다
+function rosterMigrationPlan(arr) {
+    // 이름만 보지 않는다: 이름+예상 직위가 정확히 한 명일 때만 바꾸고, 여러 명이면 예외로 중단(동명이인 보호)
+    const list = arr.map(x => ({ ...x }));
+    const norm = v => String(v || '').replace(/\s+/g, '');
+    const pick = (name, positions) => {
+        const hits = list.filter(x => x && norm(x.name) === name);
+        if (hits.length > 1) throw new Error(name + ' 이(가) 여러 명 — 정리 중단');
+        return hits.length && positions.includes(norm(hits[0].position)) ? hits[0] : null;
+    };
+    const changes = [];
+    let freedNo = null;
+    const y = pick('윤광호', ['주무관']);
+    if (y) { freedNo = y.no; list.splice(list.indexOf(y), 1); changes.push('윤광호 제외'); }
+    const lsbCount = list.filter(x => norm(x.name) === '이수병').length;
+    if (lsbCount > 1) throw new Error('이수병 이(가) 여러 명 — 정리 중단');
+    if (!lsbCount) {
+        const no = freedNo != null ? freedNo : (list.reduce((m, x) => Math.max(m, (x && x.no) || 0), 0) + 1);
+        list.push({ id: LSB_ID, no, position: '주무관', name: '이수병' });
+        changes.push('이수병 추가');
+    }
+    const p = pick('박혜선', ['주무관']);
+    if (p) { p.position = '행정계장'; changes.push('박혜선 직위 행정계장'); }
+    list.sort((a, b) => ((a && a.no) || 0) - ((b && b.no) || 0));
+    return { list, changes };
+}
+// 매번 같은 이유로 실패하는 경우(형식·동명이인·id 충돌)는 '건너뜀'으로 표시하고 사이트를 막지 않는다
+class RosterMigrationSkip extends Error {}
+// Lua: 잠금이 내 것이고 명단 원문이 처음 읽은 것과 같을 때만 저장(원자적 — 재시도 중 잠금이 바뀌어도 덮어쓰지 않음)
+const LUA_CAS_SET = "if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end "
+    + "if redis.call('GET', KEYS[2]) ~= ARGV[2] then return -1 end "
+    + "redis.call('SET', KEYS[2], ARGV[3]) return 1";
+const LUA_UNLOCK = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
+// Lua: 원문 문자열 그대로 읽기('R' 접두 — 클라이언트 자동 역직렬화를 피함). 키가 없으면 'N'
+const LUA_RAW_GET = "local v = redis.call('GET', KEYS[1]) if not v then return 'N' end return 'R' .. v";
+async function runRosterMigration() {
+    const stamp = '2026-12-15';
+    const rget = k => redisRetry(() => redis.get(k)); // 실패하면 예외 — 대신할 값을 쓰지 않는다
+    const rawGet = async k => { const v = String(await redisRetry(() => redis.eval(LUA_RAW_GET, [k], []))); return v === 'N' ? null : v.slice(1); };
+    if (await rget(ROSTER_MIGRATION_KEY)) return;
+    // 자체 잠금: withRedisLock 은 잠금 오류 때 잠금 없이 진행하므로 쓰지 않는다. 확장 명단 쓰기(PATCH/DELETE/POST)와
+    // 같은 잠금 키를 써서 서로 막고, 잠금을 못 잡으면 중단한다(다음 요청에서 다시).
+    const lockKey = 'lock:' + nsKey('data:checklist-extra-staff');
+    const extraKey = KV_KEYS['checklist-extra-staff.json'];
+    const token = 'm-' + crypto.randomBytes(8).toString('hex'); // 'm-' 접두: Upstash 가 숫자로 풀어 읽지 않게
+    const deadline = Date.now() + 5000;
+    let got = null;
+    while (!got && Date.now() < deadline) {
+        got = await redis.set(lockKey, token, { nx: true, ex: 30 });
+        if (!got) await new Promise(r => setTimeout(r, 200));
+    }
+    if (!got) throw new Error('잠금을 잡지 못함 — 정리 미룸');
+    if (Date.now() > deadline + 2000) { try { await redis.eval(LUA_UNLOCK, [lockKey], [token]); } catch (e) {} throw new Error('잠금이 너무 늦게 잡힘 — 정리 미룸'); }
+    const markDone = v => redisRetry(() => redis.set(ROSTER_MIGRATION_KEY, v));
+    try {
+        if (await rget(ROSTER_MIGRATION_KEY)) return; // 다른 인스턴스가 먼저 끝냄
+        const extraRaw = await rawGet(extraKey);
+        const wsRaw = await rawGet(KV_KEYS['winter-schedule.json']);
+        let ws = null; try { ws = wsRaw == null ? null : JSON.parse(wsRaw); } catch (e) { ws = null; }
+        const staffArr = await rget(KV_KEYS['staff.json']);
+        let extra = null;
+        if (extraRaw != null) { try { extra = JSON.parse(extraRaw); } catch (e) { extra = undefined; } }
+        // 백업 먼저(실패하면 예외로 중단). 확장 명단은 원문 그대로
+        await redisRetry(() => redis.set('backup:checklist-extra-staff:' + stamp, extraRaw == null ? 'null' : extraRaw, { nx: true }));
+        await redisRetry(() => redis.set('backup:winter-schedule:' + stamp, wsRaw == null ? 'null' : wsRaw, { nx: true }));
+        const nb = await redisRetry(() => redis.exists('backup:checklist-extra-staff:' + stamp, 'backup:winter-schedule:' + stamp));
+        if (Number(nb) !== 2) throw new Error('백업 확인 실패');
+        try {
+            if (extra === undefined || (extra != null && !Array.isArray(extra))) throw new RosterMigrationSkip('확장 명단 형식이 배열이 아님');
+            if (extra && extra.some(x => !x || typeof x !== 'object' || Array.isArray(x) || typeof x.id !== 'string' || typeof x.name !== 'string')) throw new RosterMigrationSkip('확장 명단에 형식이 다른 항목이 있음');
+            // 새 id 가 다른 명부·방학근무 기록과 겹치면 건너뜀(확장 명단 키가 없어도 — defaults 에 같은 id 가 있다)
+            const usedIds = new Set([
+                ...(Array.isArray(staffArr) ? staffArr : []).map(x => x && x.id),
+                ...Object.keys((ws && ws.entries) || {}),
+                ...(extra || []).filter(x => x && String(x.name || '').replace(/\s+/g, '') !== '이수병').map(x => x && x.id),
+            ]);
+            if (extra == null) {
+                // 키가 없으면 첫 읽기(readData)가 defaults 를 그대로 써 넣는다. 그 전에 여기서 먼저 넣어 둔다:
+                // 새 id 가 충돌하면 이수병을 뺀 defaults 를 넣어 남의 기록이 붙지 않게 한다(NX — 그새 생긴 명단은 건드리지 않음)
+                const seed = JSON.parse(fs.readFileSync(path.join(__dirname, 'defaults', 'checklist-extra-staff.json'), 'utf-8')).filter(x => !(usedIds.has(LSB_ID) && x && x.id === LSB_ID));
+                await redisRetry(() => redis.set(extraKey, JSON.stringify(seed), { nx: true }));
+                await markDone((usedIds.has(LSB_ID) ? 'skipped: 새 id 충돌(키 없음, 이수병 빼고 시드) ' : 'done(no-key) ') + new Date().toISOString());
+                return;
+            }
+            if (usedIds.has(LSB_ID)) throw new RosterMigrationSkip('새 id 충돌');
+            let plan;
+            try { plan = rosterMigrationPlan(extra); } catch (e) { throw new RosterMigrationSkip(e.message); }
+            if (plan.changes.length) {
+                const r = Number(await redisRetry(() => redis.eval(LUA_CAS_SET, [lockKey, extraKey], [token, extraRaw, JSON.stringify(plan.list)])));
+                if (r === 0) throw new Error('잠금 만료 — 정리 미룸');
+                if (r !== 1) throw new Error('명단이 도중에 바뀜 — 정리 미룸');
+                console.log('[명단 정리 2026-12-15]', plan.changes.join(', '));
+            }
+            await markDone('done ' + new Date().toISOString());
+        } catch (e) {
+            if (!(e instanceof RosterMigrationSkip)) throw e;
+            console.error('[명단 정리 2026-12-15] 건너뜀(명단 그대로, 관리자가 직접 고칠 것):', e.message);
+            await markDone('skipped: ' + e.message);
+        }
+    } finally {
+        try { await redis.eval(LUA_UNLOCK, [lockKey], [token]); } catch (e) { /* 30초 뒤 저절로 풀림 */ }
+    }
+}
+app.use('/api', async (req, res, next) => {
+    // 공개 시연(/api/posting)·카피본 요청에서는 돌리지 않는다
+    if (rosterMigrationDone || !redis || req.isCopy || isCopyNs() || /^\/posting(\/|$)/i.test(req.path)) return next();
+    try {
+        rosterMigrationRunning = rosterMigrationRunning || runRosterMigration();
+        await rosterMigrationRunning;
+        rosterMigrationDone = true;
+    } catch (e) {
+        console.error('[명단 정리 2026-12-15] 실패, 다음 요청에서 다시:', e.message);
+        rosterMigrationRunning = null;
+        // 원본 백업 전에 운영 데이터가 바뀌지 않게, 끝날 때까지 쓰기 요청(GET 외)만 막는다.
+        // GET 은 막지 않는다 — 화면은 GET 이 실패하면 브라우저의 옛 사본을 서버에 다시 POST 하므로(pick) 더 위험하다.
+        // (확장 명단 키가 없을 때 GET 이 defaults 를 시드하는 경로: 새 id 's20261215lsb' 는 숫자만 붙는 기존 id('s'+Date.now())와
+        //  겹칠 수 없어 충돌 중단이 실제로 일어나지 않는다)
+        if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
+            return res.status(503).json({ error: '서버 점검 중입니다. 잠시 후 다시 시도해 주세요.' });
+        }
+    }
+    next();
+});
 // 시연 데이터 초기화 — defaults-copy/ 의 가상 데이터로 카피본 공간 전체를 되돌림 (카피본 요청에서만 동작)
 app.post('/api/copy-reset', async (req, res) => {
     if (!req.isCopy) return res.status(404).json({ error: 'not found' });
@@ -1704,13 +1838,16 @@ function isValidSignaturePng(sig) {
 async function sendWinterPermit(req, res, format, signature) {
     try {
         const { staffId } = req.params;
-        const [ws, staff] = await Promise.all([
+        const [ws, staff, extraStaff] = await Promise.all([
             readData('winter-schedule.json'),
-            readData('staff.json')
+            readData('staff.json'),
+            readData('checklist-extra-staff.json')
         ]);
         const entry = (ws && ws.entries && ws.entries[staffId]) || null;
         if (!entry) return res.status(404).json({ error: '해당 교직원의 근무 현황이 없습니다.' });
-        const staffRecord = (staff || []).find(s => s.id === staffId) || {};
+        // 방학근무 명단 = staff(교원) + checklist-extra-staff(행정실·조리·늘봄 등, 2026-12-15 추가)
+        const teacherRecord = (staff || []).find(s => s.id === staffId);
+        const staffRecord = teacherRecord || (Array.isArray(extraStaff) ? extraStaff : []).find(s => s.id === staffId) || {};
         const name = entry.name || staffRecord.name || '';
         if (!name) return res.status(400).json({ error: '이름이 비어 있습니다.' });
 
@@ -1718,7 +1855,11 @@ async function sendWinterPermit(req, res, format, signature) {
             name,
             school: entry.school || '백암초등학교',
             // 허가원 직위는 교장/교감/교사만 표기 (담당·부장 표기는 '교사'로 정규화)
-            position: hwpx.normalizePosition(entry.position || staffRecord.position),
+            // 교원이 아닌 분(확장 명단)은 직위를 그대로 쓴다 — '행정실장'이 '교사'로 바뀌지 않게
+            position: teacherRecord || !staffRecord.id
+                ? hwpx.normalizePosition(entry.position || staffRecord.position)
+                : (staffRecord.position || entry.position || ''),
+            keepPosition: !teacherRecord && !!staffRecord.id,
             applyDate: entry.applyDate,
             days: entry.days || {},
             config: (ws && ws.config) || null, // 달력 범위 + 주말·공휴일 자동 집계용
@@ -1761,11 +1902,16 @@ async function sendWinterPermit(req, res, format, signature) {
 // 전체 일정 엑셀 export (색 포함) — 인증된 사용자
 app.get('/api/winter-schedule/xlsx', requireAuth, async (req, res) => {
     try {
-        const [ws, staff] = await Promise.all([
+        const [ws, staff, extraStaff] = await Promise.all([
             readData('winter-schedule.json'),
-            readData('staff.json')
+            readData('staff.json'),
+            readData('checklist-extra-staff.json')
         ]);
-        const buf = await require('./lib/xlsx-export').buildScheduleXlsx(ws, staff);
+        // 화면과 같은 명단: staff + 확장 명단(같은 id 는 staff 우선)
+        const roster = [...(staff || [])];
+        const ids = new Set(roster.map(s => s.id));
+        (Array.isArray(extraStaff) ? extraStaff : []).forEach(s => { if (s && !ids.has(s.id)) { roster.push(s); ids.add(s.id); } });
+        const buf = await require('./lib/xlsx-export').buildScheduleXlsx(ws, roster);
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent('겨울방학근무현황.xlsx')}`);
         res.send(buf);

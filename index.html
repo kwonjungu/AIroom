@@ -1721,6 +1721,7 @@
             <span style="display:inline-block;width:12px;height:12px;background:#228B22;vertical-align:middle;margin:0 4px 0 8px;"></span>41조연수
             <span style="display:inline-block;width:12px;height:12px;background:#FFD700;vertical-align:middle;margin:0 4px 0 8px;"></span>연가
             <span style="display:inline-block;width:12px;height:12px;background:#FFA500;vertical-align:middle;margin:0 4px 0 8px;"></span>기타
+            <span style="display:inline-block;width:12px;height:12px;background:#7B4FB5;vertical-align:middle;margin:0 4px 0 8px;"></span>재택근무
             <span style="display:inline-block;width:12px;height:12px;background:linear-gradient(to bottom,#FFA0A0 50%,#228B22 50%);vertical-align:middle;margin:0 4px 0 8px;"></span>반반(칸 위 오전·아래 오후)
             <span style="display:inline-block;width:12px;height:12px;background:#D9D9D9;vertical-align:middle;margin:0 4px 0 8px;"></span>토·일·공휴일
             <div style="margin-top:6px;">💡 내 칸은 위가 <b>오전</b>, 아래가 <b>오후</b>입니다. 오전을 고르면 오후도 같이 바뀌고, 오후만 다르게 고르면 반반으로 저장됩니다. '-'를 고르면 그날이 비워집니다.</div>
@@ -3644,6 +3645,7 @@ const WS_STATUSES = [
     { value:'41조연수', label:'41조연수', bg:'#228B22', fg:'#fff' },
     { value:'연가', label:'연가', bg:'#FFD700', fg:'#000' },
     { value:'기타', label:'기타', bg:'#FFA500', fg:'#000' },
+    { value:'재택근무', label:'재택근무', bg:'#7B4FB5', fg:'#fff' },
 ];
 const WS_WEEKDAY_KOR = ['일','월','화','수','목','금','토'];
 function wsIsoDateRange(s, e){
@@ -3705,8 +3707,12 @@ async function wsLoad(){
 function wsFindStaffByName(n){
     const trim=(n||'').trim();
     if(!trim)return null;
-    return (staff||[]).find(s=>s.name===trim)||null;
+    const hits=wsRoster().filter(s=>s.name===trim);
+    if(hits.length>1)return null; // 동명이인 — 남의 행을 고르지 않게(안내는 wsSaveIdentity)
+    return hits[0]||null;
 }
+// 방학근무 명단 = staff(교원) + 확장 명단(행정실·조리·늘봄 등) — 확인대장·순찰과 같은 공용 명부(2026-12-15)
+function wsRoster(){ return (typeof clAllStaff==='function')?clAllStaff():(staff||[]).slice().sort((a,b)=>(a.no||0)-(b.no||0)); }
 function wsChangeName(){
     wsForgetSign(); // 다른 사람이 이어 쓰는 PC에 서명이 남지 않게
     wsMyStaffId=null;wsMyName=null;
@@ -3719,7 +3725,8 @@ function wsSaveIdentity(){
     const n=input.value.trim();
     const match=wsFindStaffByName(n);
     if(!match){
-        showToast(`"${n}" 은 교직원 명부에 없습니다`,'error');
+        const dup=wsRoster().filter(s=>s.name===n).length;
+        showToast(dup>1?`"${n}" 이름이 명부에 ${dup}명 있습니다. 관리자에게 명부 정리를 요청하세요`:`"${n}" 은 교직원 명부에 없습니다`,'error');
         return;
     }
     wsMyStaffId=match.id;wsMyName=match.name;
@@ -3738,7 +3745,7 @@ function renderWinterSchedule(){
 
     // 교직원 datalist
     const dl=document.getElementById('wsStaffList');
-    if(dl){dl.innerHTML=(staff||[]).map(s=>`<option value="${s.name}">`).join('');}
+    if(dl){dl.innerHTML=wsRoster().map(s=>`<option value="${esc(s.name||'').replace(/"/g,'&quot;')}">`).join('');}
 
     // 본인 식별
     if(!wsMyStaffId||!wsMyName){
@@ -3777,14 +3784,14 @@ function renderWinterSchedule(){
     head.innerHTML=headHtml;
 
     // 바디: 본인 행만 편집 가능, 나머지는 읽기전용
-    const sortedStaff=(staff||[]).slice().sort((a,b)=>(a.no||0)-(b.no||0));
+    const sortedStaff=wsRoster();
     let bodyHtml='';
     for(const s of sortedStaff){
         const isMe=(s.id===wsMyStaffId);
         const entry=wsData.entries[s.id]||{};
         const days=entry.days||{};
         bodyHtml+=`<tr${isMe?' style="background:#fffbe6;"':''}>`;
-        bodyHtml+=`<td style="padding:4px 8px;border:1px solid var(--border);position:sticky;left:0;background:${isMe?'#fff3bf':'#fff'};font-weight:${isMe?'700':'400'};z-index:2;white-space:nowrap;">${s.no}. ${s.name}<br><span style="font-size:10px;color:var(--text-light)">${s.position||''}</span></td>`;
+        bodyHtml+=`<td style="padding:4px 8px;border:1px solid var(--border);position:sticky;left:0;background:${isMe?'#fff3bf':'#fff'};font-weight:${isMe?'700':'400'};z-index:2;white-space:nowrap;">${esc(String(s.no||''))}. ${esc(s.name||'')}<br><span style="font-size:10px;color:var(--text-light)">${esc(s.position||'')}</span></td>`;
         dates.forEach(iso=>{
             const val=days[iso]||'';
             const isHol=wsIsHolidayOrWeekend(iso,holidays);
@@ -3802,7 +3809,7 @@ function renderWinterSchedule(){
                 bodyHtml+=`<td style="padding:0;border:1px solid var(--border);">${mk('am',sp.am,stA)}<div style="height:1px;background:rgba(0,0,0,0.18);"></div>${mk('pm',sp.pm,stP)}</td>`;
             } else {
                 const txt=autoHol?'':(isSplit?`${wsHalfShort(sp.am)}/${wsHalfShort(sp.pm)}`:(stA.label==='-'?'':stA.label));
-                const inner=isSplit?`<span style="background:rgba(255,255,255,0.85);color:#111;border-radius:3px;padding:0 2px;">${txt}</span>`:txt;
+                const inner=isSplit?`<span style="background:rgba(255,255,255,0.85);color:#111;border-radius:3px;padding:0 2px;">${esc(txt)}</span>`:esc(txt);
                 bodyHtml+=`<td style="padding:4px 2px;border:1px solid var(--border);background:${bgColor};color:${fgColor};text-align:center;font-size:10px;">${inner}</td>`;
             }
         });
@@ -3841,7 +3848,7 @@ function wsFlushBeforeIdentityChange(){
 function wsSetCell(iso,value){
     if(!wsMyStaffId){showToast('먼저 본인 이름을 입력해주세요','error');return;}
     if(!wsData.entries[wsMyStaffId]){
-        const me=(staff||[]).find(s=>s.id===wsMyStaffId);
+        const me=wsRoster().find(s=>s.id===wsMyStaffId);
         wsData.entries[wsMyStaffId]={ staffId:wsMyStaffId, name:wsMyName, school:'백암초등학교', position:me?me.position:'교사', days:{} };
     }
     const entry=wsData.entries[wsMyStaffId];
@@ -4110,7 +4117,10 @@ function plAllStaff(){ return (typeof clAllStaff==='function')?clAllStaff():(sta
 function plMyName(){ return localStorage.getItem('airoom_ws_name')||null; }
 function plSaveIdentity(){
     const n=(document.getElementById('plNameInput').value||'').trim();
-    const match=plAllStaff().find(s=>s.name===n);
+    const hits=plAllStaff().filter(s=>s.name===n);
+    // 동명이인이면 고르지 않는다 — 공용 본인 정보(방학근무·확인대장·순찰)가 남의 id 로 저장되지 않게(2026-12-15)
+    if(hits.length>1){ showToast(`"${n}" 이름이 명부에 ${hits.length}명 있습니다. 관리자에게 명부 정리를 요청하세요`,'error'); return; }
+    const match=hits[0];
     if(!match){ showToast(`"${n}" 은 명부에 없습니다`,'error'); return; }
     if(typeof wsMyStaffId!=='undefined'){ wsMyStaffId=match.id; wsMyName=match.name; }
     localStorage.setItem('airoom_ws_staffId',match.id);
@@ -4630,7 +4640,10 @@ function clMyName(){ return wsMyName; }
 function clSaveIdentity(){
     const input=document.getElementById('clNameInput');
     const n=(input.value||'').trim();
-    const match=clAllStaff().find(s=>s.name===n);
+    const hits=clAllStaff().filter(s=>s.name===n);
+    // 동명이인이면 고르지 않는다 — 공용 본인 정보(방학근무·확인대장·순찰)가 남의 id 로 저장되지 않게(2026-12-15)
+    if(hits.length>1){ showToast(`"${n}" 이름이 명부에 ${hits.length}명 있습니다. 관리자에게 명부 정리를 요청하세요`,'error'); return; }
+    const match=hits[0];
     if(!match){ showToast(`"${n}" 은 명부에 없습니다`,'error'); return; }
     wsMyStaffId=match.id; wsMyName=match.name;
     localStorage.setItem('airoom_ws_staffId',match.id);
@@ -5842,6 +5855,9 @@ function ttRenderMe(){
 }
 function ttSaveIdentity(){
     const n=(document.getElementById('ttNameInput')||{}).value||'';
+    const dupN=clAllStaff().filter(s=>ttNorm(s.name)===ttNorm(n)).length;
+    // 동명이인이면 고르지 않는다 — 공용 본인 정보가 남의 id 로 저장되지 않게(2026-12-15)
+    if(dupN>1){showToast(`"${n.trim()}" 이름이 명단에 ${dupN}명 있습니다. 관리자에게 명단 정리를 요청하세요`,'error');return;}
     const match=ttFindByName(n);
     if(!match){showToast(`"${n.trim()}" 은(는) 명단에 없습니다. 👥 명단 관리에서 추가해 주세요`,'error');return;}
     if(typeof wsMyStaffId!=='undefined'){wsMyStaffId=match.id;wsMyName=match.name;}
