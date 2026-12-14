@@ -102,3 +102,18 @@ test('P0: 입장 응답에 단계별 Server-Timing 이 있고 개인정보는 �
     for (const k of ['rate', 'meeting', 'firstKey', 'issue', 'people', 'total', 'up', 'oauth']) assert.match(st, new RegExp(`\\b${k};`));
     assert.doesNotMatch(st, /dev-secret|user-a|10\.0\.0\.1/);
 });
+
+test('콜드 스타트: /health 는 Google 연결을 뒤에서 데우되 5분에 한 번만, 응답은 기다리지 않는다', async t => {
+    let clock = Date.now(); const now = () => clock;
+    const fb = createFakeFb({ now }); let warms = 0;
+    fb.warm = () => { warms++; return new Promise(r => setTimeout(r, 300)); };
+    const app = express();
+    app.use('/api/zzoom', createRouter({ redis: createFakeRedis({ now }), fb, groq: null, now, env: {}, validateSession: async () => null }));
+    const server = app.listen(0, '127.0.0.1'); await new Promise(r => server.once('listening', r)); t.after(() => new Promise(r => server.close(r)));
+    const url = `http://127.0.0.1:${server.address().port}/api/zzoom/health`;
+    const s = Date.now(); const r = await fetch(url); assert.equal(r.status, 200); assert.ok(Date.now() - s < 250, '데우기를 기다리지 않는다');
+    await fetch(url); await fetch(url);
+    assert.equal(warms, 1);
+    clock += 300001; await fetch(url);
+    assert.equal(warms, 2);
+});

@@ -1227,7 +1227,9 @@ app.patch('/api/training-records/:trainingId/:staffId', requireAuth, async (req,
 });
 
 // ===== 방학 근무 (겨울방학 허가원 자동화) =====
-const hwpx = require('./lib/hwpx');
+// HWPX(jszip)는 허가원 만들 때만 읽는다 — 서버 첫 부팅(콜드 스타트)을 가볍게(2026-12-14 쭘 입장 지연 점검)
+let hwpxMod = null;
+const hwpx = new Proxy({}, { get: (_, k) => (hwpxMod ||= require('./lib/hwpx'))[k] });
 
 // 개별 교직원 항목 저장 (PATCH) — 인증 사용자만, 이름 기반 복구 위해 staffId + name 필요
 // 동시 편집 안전: 분산 락으로 read-modify-write 직렬화
