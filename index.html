@@ -3781,18 +3781,14 @@ function renderWinterSchedule(){
     const dates=wsIsoDateRange(cfg.startDate,cfg.endDate);
     const holidays=cfg.holidays||[];
 
-    // 헤더 2행: 날짜 / 요일
-    let headHtml='<tr><th rowspan="2" style="padding:6px;background:#f5f5f5;position:sticky;left:0;z-index:3;border:1px solid var(--border);">교직원</th>';
+    // 헤더 1행: 날짜+요일
+    // 날짜·요일을 한 칸 두 줄로: 두 줄짜리 머리글은 둘 다 top:0 에 붙어 요일 줄이 날짜를 가렸음
+    let headHtml='<tr><th style="padding:6px;background:#f5f5f5;color:#222;position:sticky;left:0;top:0;z-index:12;border:1px solid var(--border);">교직원</th>';
     dates.forEach(iso=>{
         const [_,m,d]=iso.split('-');
-        const isHol=wsIsHolidayOrWeekend(iso,holidays);
-        headHtml+=`<th style="padding:4px 6px;background:${isHol?'#D9D9D9':'#f5f5f5'};border:1px solid var(--border);min-width:36px;">${parseInt(m,10)}/${parseInt(d,10)}</th>`;
-    });
-    headHtml+='</tr><tr>';
-    dates.forEach(iso=>{
         const wd=WS_WEEKDAY_KOR[new Date(iso+'T00:00:00Z').getUTCDay()];
         const isHol=wsIsHolidayOrWeekend(iso,holidays);
-        headHtml+=`<th style="padding:2px;background:${isHol?'#D9D9D9':'#f5f5f5'};border:1px solid var(--border);font-weight:400;">${wd}</th>`;
+        headHtml+=`<th style="padding:4px 6px;background:${isHol?'#D9D9D9':'#f5f5f5'};color:#111;border:1px solid var(--border);min-width:40px;text-align:center;line-height:1.3;font-weight:700;">${parseInt(m,10)}/${parseInt(d,10)}<br><span style="font-size:12px;font-weight:600;">${wd}</span></th>`;
     });
     headHtml+='</tr>';
     head.innerHTML=headHtml;
