@@ -6078,7 +6078,7 @@ function _setChar(state){
   img.src = _guideCharSrc(state);
   img.classList.remove('pop'); void img.offsetWidth; img.classList.add('pop');
 }
-function _esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function _esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 
 // 선택적 TTS: speechSynthesis ko-KR. vibe_muted(sfxMuted) 존중, 미지원 브라우저는 조용히 무시.
 function speakGuide(){

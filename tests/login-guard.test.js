@@ -78,3 +78,29 @@ test('Redis 저장소: 같은 규칙이 Upstash 클라이언트 위에서도 돈
     assert.equal((await g.check(who)).locked, true);
     assert.equal((await createLoginGuard({ redis }).check(who)).locked, true, '다른 서버 인스턴스에서도 금지가 보인다');
 });
+
+test('공유 코드 성공으로 관리자 코드 실패를 무한히 지울 수 없다(하루 차감 한도, 점검 S4)', async () => {
+    const { IP_REFUND_PER_DAY, IP_LIMIT } = require('../lib/login-guard');
+    const g = createLoginGuard();
+    let locked = false, tries = 0;
+    for (let cycle = 0; cycle < 100 && !locked; cycle++) {
+        const who = { ip: '6.6.6.6', device: dev(1000 + cycle) };   // 기기 ID 를 바꿔 가며
+        for (let i = 0; i < 9; i++) { tries++; if ((await g.fail(who)).locked) { locked = true; break; } }
+        if (!locked) await g.success(who);                            // 알고 있는 공유 코드로 성공
+    }
+    assert.equal(locked, true, 'IP 가 결국 잠긴다');
+    assert.ok(tries <= IP_LIMIT + IP_REFUND_PER_DAY, '시도 횟수가 한도 안: ' + tries);
+});
+
+test('차감 한도는 날마다 새로 시작한다(오타가 몇 주 쌓여 학교 IP 가 막히지 않게)', async () => {
+    const { IP_REFUND_PER_DAY } = require('../lib/login-guard');
+    let t = Date.UTC(2026, 11, 15, 1, 0, 0);
+    const g = createLoginGuard({ now: () => t });
+    let n = 0;
+    const typoThenLogin = async () => { const who = { ip: '7.7.7.7', device: dev(5000 + n++) }; await g.fail(who); await g.fail(who); await g.success(who); };
+    for (let i = 0; i < IP_REFUND_PER_DAY / 2; i++) await typoThenLogin();   // 하루 한도를 다 씀
+    assert.equal((await g.list()).find(x => x.kind === 'ip'), undefined, '첫날은 모두 돌려받음');
+    t += 24 * 3600 * 1000;                                                   // 다음 날
+    await typoThenLogin();
+    assert.equal((await g.list()).find(x => x.kind === 'ip'), undefined, '다음 날도 돌려받음');
+});

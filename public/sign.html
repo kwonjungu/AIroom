@@ -364,7 +364,7 @@ function fileToBase64(file) {
     });
 }
 
-function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function esc(t){return t==null?'':String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);} // 따옴표까지 이스케이프(속성값에 넣어도 안전, 2026-12-15 점검 S6)
 
 init();
 </script>

@@ -47,10 +47,40 @@ function generateToken() {
     return crypto.randomBytes(48).toString('hex');
 }
 
+// ── 세션 세대(2026-12-15 점검 S8) ──
+// 「모든 세션 끊기」·코드 변경 때 세대 번호를 올리면, 그 전에 만든 세션은 어느 서버(Vercel 인스턴스)에서든 무효가 된다.
+// 예전엔 그 요청을 받은 인스턴스의 메모리만 지워서, 다른 인스턴스·Redis 에 남은 세션이 최대 24시간 살아 있었다.
+// 세대가 없는 옛 세션은 0세대로 본다(배포 직후 모두 로그아웃되지 않게).
+const SESSION_GEN_KEY = 'session-gen';
+const SESSION_GEN_CACHE_MS = 5000;
+let sessionGenCache = { value: 0, at: 0 };
+async function currentSessionGen({ fresh = false } = {}) {
+    if (!redis) return sessionGenCache.value;
+    // 새 세션을 만들 때는 캐시를 건너뛴다: 코드 변경 직후 다른 인스턴스에서 로그인한 사람이 옛 세대로 저장돼 곧장 끊기지 않게
+    if (!fresh && Date.now() - sessionGenCache.at < SESSION_GEN_CACHE_MS) return sessionGenCache.value;
+    try {
+        const v = Number(await redis.get(SESSION_GEN_KEY)) || 0;
+        sessionGenCache = { value: v, at: Date.now() };
+        return v;
+    } catch (e) {
+        console.warn('세션 세대 조회 실패:', e.message);
+        return sessionGenCache.value;   // 마지막으로 알던 값(실패해도 로그인 전체를 막지는 않는다)
+    }
+}
+async function bumpSessionGen() {
+    let v;
+    if (redis) v = Number(await redis.incr(SESSION_GEN_KEY));
+    else v = sessionGenCache.value + 1;
+    sessionGenCache = { value: v, at: Date.now() };
+    sessions.clear();   // 이 인스턴스의 캐시도 비운다
+    return v;
+}
+
 // 세션 저장 (메모리 + Redis)
 async function saveSession(token, session) {
     // 시연본 요청 안에서는 실서비스 세션을 절대 만들지 않는다(감사 R2 #1, 심층 방어)
     if (isCopyNs()) throw new Error('copy namespace cannot create sessions');
+    if (session && typeof session === 'object' && session.gen === undefined) session = { ...session, gen: await currentSessionGen({ fresh: true }) };
     sessions.set(token, session);
     if (redis) {
         try { await redis.set('session:' + token, JSON.stringify(session), { ex: SESSION_REDIS_TTL }); }
@@ -75,6 +105,7 @@ async function validateSession(token) {
     let session = sessions.get(token);
     if (session) {
         if (Date.now() > session.expiresAt) { deleteSession(token); return null; }
+        if ((session.gen || 0) !== await currentSessionGen()) { deleteSession(token); return null; }
         return session;
     }
     // Redis에서 조회 (서버리스 환경 대응)
@@ -84,6 +115,7 @@ async function validateSession(token) {
             if (data) {
                 session = typeof data === 'string' ? JSON.parse(data) : data;
                 if (Date.now() > session.expiresAt) { deleteSession(token); return null; }
+                if ((session.gen || 0) !== await currentSessionGen()) { deleteSession(token); return null; }
                 sessions.set(token, session); // 메모리 캐시에 복원
                 return session;
             }
@@ -691,8 +723,28 @@ async function readData(filename) {
     return readFile(filename);
 }
 
+// 저장되는 링크 칸(url·link·href·fileUrl·downloadUrl)에 스크립트 주소가 들어오면 비운다(2026-12-15 점검 S6).
+// 화면도 safeLink 로 한 번 더 막지만, 다른 화면·내보내기로 새지 않게 저장 단계에서 정리한다.
+const LINK_KEYS = new Set(['url', 'link', 'href', 'fileUrl', 'downloadUrl']);
+function badLinkScheme(v) {
+    const s = v.replace(/[\u0000-\u0020\u007f-\u009f]/g, '');
+    // 스크립트가 실행될 수 있는 형식만 막는다(그림·PDF 같은 data: 파일은 그대로)
+    return /^(javascript|vbscript|file):/i.test(s) || /^data:(text\/(html|xml|javascript)|image\/svg|application\/(xhtml|xml|javascript|ecmascript))/i.test(s);
+}
+function scrubLinks(v, depth = 0) {
+    if (depth > 12 || !v || typeof v !== 'object') return 0;
+    let n = 0;
+    for (const k of Object.keys(v)) {
+        const x = v[k];
+        if (typeof x === 'string' && LINK_KEYS.has(k) && badLinkScheme(x)) { v[k] = ''; n++; }
+        else if (x && typeof x === 'object') n += scrubLinks(x, depth + 1);
+    }
+    return n;
+}
 async function writeData(filename, data) {
     const key = KV_KEYS[filename] && nsKey(KV_KEYS[filename]);
+    const scrubbed = scrubLinks(data);
+    if (scrubbed) console.warn('스크립트 주소 링크 제거:', filename, scrubbed + '건');
     // 운영(Vercel)은 파일에 쓸 수 없다: Redis 가 없거나 KV_KEYS 등록이 빠졌으면 저장하지 않고 '성공'이라 답하던 것을 오류로 알린다(점검 D4)
     if (IS_VERCEL && !(redis && key)) {
         console.error('저장소 없음 — 저장 거절:', filename, redis ? 'KV_KEYS 미등록' : 'Redis 미연결');
@@ -915,7 +967,13 @@ DATA_ROUTES.forEach(({ path: p, file, fallback, auth }) => {
             await withRedisLock('data:' + p, async () => {
                 if (Array.isArray(fallback) && !Array.isArray(req.body)) throw docError(400, '목록 형식이 올바르지 않습니다.');
                 if (isPlainObject(fallback) && !isPlainObject(req.body)) throw docError(400, '값 형식이 올바르지 않습니다.');
-                const body = file === 'settings.json' ? await keepSettingsSecrets(req.body) : await mergeDocsSecrets(file, req.body, req.session.role === 'admin');
+                let incoming = req.body;
+                if (Array.isArray(incoming)) {
+                    const cur = await readData(file);
+                    assertNewIdsSafe(cur, incoming);
+                    if (file === 'checklist-posts.json') incoming = keepChecklistChecksAll(cur, incoming);
+                }
+                const body = file === 'settings.json' ? await keepSettingsSecrets(incoming) : await mergeDocsSecrets(file, incoming, req.session.role === 'admin');
                 await writeData(file, body);
             });
             res.json({ success: true });
@@ -944,7 +1002,9 @@ async function withRedisLock(key, fn, opts = {}) {
         try {
             acquired = await redis.set(lockKey, token, { nx: true, ex: ttlSec });
         } catch (e) {
-            console.warn('lock acquire 실패, 락 없이 진행:', e.message);
+            // 운영에서는 잠금 없이 쓰지 않는다: 동시에 들어온 다른 저장을 덮을 수 있다(점검 D3). 로컬만 그대로 진행.
+            if (IS_VERCEL) { console.warn('lock acquire 실패, 저장 거절:', e.message); throw docError(503, '저장소가 잠시 응답하지 않습니다. 잠시 후 다시 시도해 주세요.'); }
+            console.warn('lock acquire 실패, 락 없이 진행(로컬):', e.message);
             return await fn();
         }
         if (acquired) {
@@ -997,6 +1057,19 @@ function reorderArrayByIds(arr, ids) {
     return out;
 }
 
+// 새 항목 id 형식 제한(2026-12-15 점검 S6): 화면이 id 를 onclick="f('${id}')" 처럼 이스케이프 없이 넣는 곳이 많아
+// 따옴표·괄호가 든 id 로 스크립트를 심을 수 있었다. 이미 저장된 id 는 그대로 두고, 새로 생기는 id 만 검사한다.
+const SAFE_ID_RE = /^[A-Za-z0-9_.:@-]{1,120}$/;
+const safeItemId = id => typeof id === 'number' ? Number.isFinite(id) : typeof id === 'string' && SAFE_ID_RE.test(id);
+function assertNewIdsSafe(currentArr, incomingArr) {
+    if (!Array.isArray(incomingArr)) return;
+    const known = new Set((Array.isArray(currentArr) ? currentArr : []).filter(x => x && x.id !== undefined).map(x => String(x.id)));
+    for (const it of incomingArr) {
+        if (!it || typeof it !== 'object' || it.id === undefined || it.id === null) continue;
+        if (!known.has(String(it.id)) && !safeItemId(it.id)) throw docError(400, '항목 id 형식이 올바르지 않습니다.');
+    }
+}
+
 // PATCH /api/items/:collection/:id — 항목 1개 원자적 upsert
 app.patch('/api/items/:collection/:id', requireAuth, rateLimit('items-patch', 120, 60000, docPwLimitKey), async (req, res) => {
     const { collection, id } = req.params;
@@ -1007,8 +1080,10 @@ app.patch('/api/items/:collection/:id', requireAuth, rateLimit('items-patch', 12
             let arr = (await readData(file)) || [];
             if (!Array.isArray(arr)) arr = [];
             const idx = arr.findIndex(x => x && x.id === id);
+            if (idx === -1 && !safeItemId(id)) throw docError(400, '항목 id 형식이 올바르지 않습니다.');
             let incoming = { ...(req.body || {}), id };
             if (DOC_SECRET_FILES[file]) incoming = await mergeDocSecrets(file, incoming, idx === -1 ? null : arr[idx], req.session.role === 'admin');
+            if (collection === 'checklist-posts' && idx !== -1) incoming = keepChecklistChecks(arr[idx], incoming);
             if (idx === -1) arr.push(incoming);
             else arr[idx] = { ...arr[idx], ...incoming };
             await writeData(file, arr);
@@ -1016,6 +1091,46 @@ app.patch('/api/items/:collection/:id', requireAuth, rateLimit('items-patch', 12
         res.json({ success: true });
     } catch (e) {
         res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' });
+    }
+});
+
+// 체크리스트(점검 D1): 체크는 아래 칸 단위 경로로만 바꾼다. 게시물 통째 저장(명단 추가·제거·편집)은
+// 화면이 들고 있던 옛 체크 상태를 함께 보내므로, 양쪽에 다 있는 칸은 서버의 체크 상태를 그대로 둔다.
+function keepChecklistChecks(stored, incoming) {
+    if (!stored || !Array.isArray(stored.entries) || !Array.isArray(incoming.entries)) return incoming;
+    const byStaff = new Map(stored.entries.filter(e => e && e.staffId !== undefined).map(e => [String(e.staffId), e]));
+    return { ...incoming, entries: incoming.entries.map(e => {
+        const cur = e && byStaff.get(String(e.staffId));
+        return cur ? { ...e, checked: !!cur.checked, checkedAt: cur.checkedAt || null } : e;
+    }) };
+}
+function keepChecklistChecksAll(curArr, incomingArr) {
+    const byId = new Map((Array.isArray(curArr) ? curArr : []).filter(p => p && p.id !== undefined).map(p => [String(p.id), p]));
+    return incomingArr.map(p => (isPlainObject(p) && byId.has(String(p.id)) ? keepChecklistChecks(byId.get(String(p.id)), p) : p));
+}
+// PATCH /api/checklist-posts/:id/entries/:staffId  body {checked} — 체크 한 칸만 원자적으로 바꾸고 최신 게시물을 돌려준다
+app.patch('/api/checklist-posts/:id/entries/:staffId', requireAuth, rateLimit('checklist-check', 120, 60000, docPwLimitKey), async (req, res) => {
+    const { id, staffId } = req.params;
+    const checked = req.body && req.body.checked;
+    if (typeof checked !== 'boolean') return res.status(400).json({ error: 'checked 값이 필요합니다.' });
+    try {
+        let post = null;
+        await withRedisLock('data:checklist-posts', async () => {
+            const arr = await readData('checklist-posts.json');
+            if (!Array.isArray(arr)) throw docError(404, '게시물을 찾지 못했습니다.');
+            const idx = arr.findIndex(x => x && x.id === id);
+            if (idx === -1) throw docError(404, '게시물을 찾지 못했습니다.');
+            const entries = Array.isArray(arr[idx].entries) ? arr[idx].entries : [];
+            const e = entries.find(x => x && String(x.staffId) === staffId);
+            if (!e) throw docError(404, '명단에서 찾지 못했습니다. 새로고침해 주세요.');
+            e.checked = checked;
+            e.checkedAt = checked ? Date.now() : null;
+            await writeData('checklist-posts.json', arr);
+            post = arr[idx];
+        });
+        res.json({ success: true, post });
+    } catch (e) {
+        res.status(e.status || 500).json({ error: e.status && e.status < 600 ? e.message : '서버 오류가 발생했습니다.' });
     }
 });
 
@@ -1071,7 +1186,10 @@ app.post('/api/items/:collection/replace', requireAuth, async (req, res) => {
     if (!Array.isArray(arr)) return res.status(400).json({ error: '배열이 필요합니다' });
     try {
         await withRedisLock('data:' + collection, async () => {
-            await writeData(file, await mergeDocsSecrets(file, arr, req.session.role === 'admin'));
+            const cur = await readData(file);
+            assertNewIdsSafe(cur, arr);
+            const body = collection === 'checklist-posts' ? keepChecklistChecksAll(cur, arr) : arr;
+            await writeData(file, await mergeDocsSecrets(file, body, req.session.role === 'admin'));
         });
         res.json({ success: true });
     } catch (e) {
@@ -2870,38 +2988,49 @@ app.get('/api/admin/sessions', requireAdmin, (req, res) => {
 });
 
 // 모든 세션 강제 만료 (본인 제외)
-app.post('/api/admin/sessions/clear', requireAdmin, (req, res) => {
+// 세대 번호를 올려 모든 인스턴스의 세션을 한 번에 끊고, 누른 관리자 세션만 새 세대로 다시 저장한다(점검 S8)
+async function keepCallerSession(req) {
     const myToken = req.headers['x-auth-token'];
-    let cleared = 0;
-    sessions.forEach((session, token) => {
-        if (token !== myToken) { sessions.delete(token); cleared++; }
-    });
-    res.json({ success: true, cleared });
+    if (myToken && req.session) await saveSession(myToken, { ...req.session, gen: undefined });
+}
+app.post('/api/admin/sessions/clear', requireAdmin, async (req, res) => {
+    try {
+        await bumpSessionGen();
+        await keepCallerSession(req);
+        res.json({ success: true, all: true });
+    } catch (e) {
+        console.error('세션 일괄 종료 실패:', e.message);
+        res.status(503).json({ error: '세션을 종료하지 못했습니다. 잠시 후 다시 시도해 주세요.' });
+    }
 });
 
 // 인증 코드 변경 (런타임 — 환경변수에 반영되지 않으므로 재시작 시 초기화)
 app.post('/api/admin/change-codes', requireAdmin, async (req, res) => {
-    const { accessCode, adminCode } = req.body;
+    const { accessCode, adminCode } = req.body || {};
     if (!accessCode && !adminCode) return res.status(400).json({ error: '변경할 코드를 입력해주세요.' });
-
-    const settings = await readData('settings.json') || {};
-    if (!settings.auth) settings.auth = {};
-
-    if (accessCode) {
-        if (accessCode.length < 4) return res.status(400).json({ error: '접속 코드는 4자 이상이어야 합니다.' });
-        const h = hashPassword(accessCode);
-        settings.auth.accessHash = h.hash;
-        settings.auth.accessSalt = h.salt;
+    if ((accessCode && typeof accessCode !== 'string') || (adminCode && typeof adminCode !== 'string')) return res.status(400).json({ error: '코드 형식이 올바르지 않습니다.' });
+    // 새로 정하는 코드는 8자 이상(점검 S5). 지금 쓰는 코드는 그대로 통한다.
+    if (accessCode && accessCode.length < 8) return res.status(400).json({ error: '접속 코드는 8자 이상이어야 합니다.' });
+    if (adminCode && adminCode.length < 8) return res.status(400).json({ error: '관리자 코드는 8자 이상이어야 합니다.' });
+    if (accessCode && adminCode && accessCode === adminCode) return res.status(400).json({ error: '접속 코드와 관리자 코드는 달라야 합니다.' });
+    try {
+        // 다른 설정 저장과 섞이지 않게 잠금 안에서 읽고 쓴다. 지금 코드를 확인하지 못하면 바꾸지 않는다.
+        await withRedisLock('data:settings', async () => {
+            const settings = await readData('settings.json');
+            if (!isPlainObject(settings) || !authCodesComplete(settings.auth)) throw docError(503, '현재 코드 설정을 확인하지 못해 바꾸지 않았습니다.');
+            const auth = { ...settings.auth };
+            if (accessCode) { const h = hashPassword(accessCode); auth.accessHash = h.hash; auth.accessSalt = h.salt; }
+            if (adminCode) { const h = hashPassword(adminCode); auth.adminHash = h.hash; auth.adminSalt = h.salt; }
+            await writeData('settings.json', { ...settings, auth });
+        });
+        // 코드가 바뀌면 그 전에 들어온 세션은 모두 끊는다(새는 코드로 들어온 사람도 함께 나간다). 바꾼 관리자만 남긴다.
+        await bumpSessionGen();
+        await keepCallerSession(req);
+        res.json({ success: true, message: '인증 코드가 암호화되어 저장되었습니다. 다른 사람의 접속은 모두 끊겼습니다.' });
+    } catch (e) {
+        const known = e.status && e.status < 600;
+        res.status(known ? e.status : 500).json({ error: known ? e.message : '코드를 바꾸지 못했습니다.' });
     }
-    if (adminCode) {
-        if (adminCode.length < 6) return res.status(400).json({ error: '관리자 코드는 6자 이상이어야 합니다.' });
-        const h = hashPassword(adminCode);
-        settings.auth.adminHash = h.hash;
-        settings.auth.adminSalt = h.salt;
-    }
-
-    await writeData('settings.json', settings);
-    res.json({ success: true, message: '인증 코드가 암호화되어 저장되었습니다.' });
 });
 
 // 감사 로그 조회 (최근 활동)
@@ -2953,7 +3082,8 @@ app.use('/api/zzoom', require('./lib/zzoom/routes').createRouter({
 // NEIS 학교 + 관리자가 준 학교 코드로 들어오고, 관리자(/hub/admin)는 백암이 관리자 코드로 들어온다.
 const hub = require('./lib/hub').mountHub(app, {
     redis, IS_VERCEL, dataDir: path.join(__dirname, 'data-hub'), getAuthCodes, verifyPassword, hashPassword,
-    loginLockGate, loginFailed, loginSucceeded, prefixedRedis, legacyRecruitStore: mainRecruitStore
+    loginLockGate, loginFailed, loginSucceeded, prefixedRedis, legacyRecruitStore: mainRecruitStore,
+    sessionGen: currentSessionGen
 });
 // ===== 교구 대여소 (/rental) =====
 // 타 학교 교직원도 쓰므로 메인 접근코드와 분리된 독립 페이지 (초안: 완전 개방)

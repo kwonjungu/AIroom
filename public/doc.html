@@ -567,7 +567,7 @@ function base64ToUint8(b64) {
     for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
     return arr;
 }
-function esc(s) { if(!s)return''; const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function esc(s) { if(!s) return ''; return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]); } // 따옴표까지 이스케이프(2026-12-15 점검 S6)
 
 // Resize: only re-render if width changed
 let resizeTimer;

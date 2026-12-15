@@ -6951,7 +6951,7 @@ function showToast(msg,type=''){
     t.className=`toast ${type}`;t.innerHTML=`${type==='success'?'✅':type==='error'?'❌':'ℹ️'} ${msg}`;
     c.appendChild(t);setTimeout(()=>t.remove(),3000);
 }
-function esc(t){const d=document.createElement('div');d.textContent=t;return d.innerHTML;}
+function esc(t){return t==null?'':String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);} // 따옴표까지 이스케이프(속성값에 넣어도 안전, 2026-12-15 점검 S6)
 // 학부모가 낸 값은 믿지 않는다: 서명 그림은 data:image 만, 첨부 링크는 https 만, 속성에 넣을 때는 따옴표까지 바꾼다(감사 R1 #5)
 function safeImgSrc(v){return (typeof v==='string'&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v))?v:'';}
 function escAttr(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}

@@ -3298,8 +3298,8 @@ function renderDayView(el,titleEl){
     if(items.length===0) html+='<div style="text-align:center;padding:30px;color:var(--text-light);">등록된 일정이 없습니다.</div>';
     items.forEach(it=>{
         let badges='';
-        if(it.link) badges+=`<a href="${esc(it.link)}" target="_blank" onclick="event.stopPropagation()" style="font-size:11px;background:#e3f2fd;color:#1565c0;padding:2px 8px;border-radius:10px;text-decoration:none;white-space:nowrap;">🔗 링크</a>`;
-        if(it.fileUrl) badges+=`<a href="${esc(it.fileUrl)}" target="_blank" onclick="event.stopPropagation()" style="font-size:11px;background:#fce4ec;color:#c62828;padding:2px 8px;border-radius:10px;text-decoration:none;white-space:nowrap;">📎 ${esc(it.fileName||'파일')}</a>`;
+        if(it.link) badges+=`<a href="${esc(safeLink(it.link))}" target="_blank" onclick="event.stopPropagation()" style="font-size:11px;background:#e3f2fd;color:#1565c0;padding:2px 8px;border-radius:10px;text-decoration:none;white-space:nowrap;">🔗 링크</a>`;
+        if(it.fileUrl) badges+=`<a href="${esc(safeLink(it.fileUrl))}" target="_blank" onclick="event.stopPropagation()" style="font-size:11px;background:#fce4ec;color:#c62828;padding:2px 8px;border-radius:10px;text-decoration:none;white-space:nowrap;">📎 ${esc(it.fileName||'파일')}</a>`;
         if(it.gotoTab){const tab=tabsConfig.find(t=>t.id===it.gotoTab);if(tab) badges+=`<button onclick="event.stopPropagation();switchPage('${it.gotoTab}',document.querySelector('.main-tab'))" style="font-size:11px;background:#e8f5e9;color:#2e7d32;padding:2px 8px;border-radius:10px;border:none;cursor:pointer;white-space:nowrap;">📌 ${esc(tab.title)}</button>`;}
         html+=`<div class="day-detail-item" style="flex-wrap:wrap;">
             <select class="day-detail-dept" onchange="updateScheduleDept('${it.id}',this.value)">${deptOptions(splitDept(it.text).dept)}</select>
@@ -3387,7 +3387,7 @@ function renderListView(el,titleEl){
                 html+=trOpen(line)+(line===0?dateCells:'');
                 const evInner=`${deptBadge(it.text)}${esc(deptBody(it.text))}${schTimeSuffix(it)}`;
                 html+=`<td class="col-event">${it.link
-                    ? `<a class="event-name event-link" href="${esc(it.link)}" target="_blank" rel="noopener noreferrer" title="${esc(it.link)}">${evInner} <span style="font-size:10px;">🔗</span></a>`
+                    ? `<a class="event-name event-link" href="${esc(safeLink(it.link))}" target="_blank" rel="noopener noreferrer" title="${esc(it.link)}">${evInner} <span style="font-size:10px;">🔗</span></a>`
                     : `<span class="event-name">${evInner}</span>`}</td>`;
                 html+=`<td class="col-detail">${it.detail?`<div class="event-detail-line">${esc(it.detail)}</div>`:'<span style="color:var(--text-light);">-</span>'}</td>`;
                 html+=`<td class="col-manager">${it.manager?`<span class="manager-line">${esc(it.manager)}</span>`:''}</td>`;
@@ -3456,7 +3456,7 @@ function openScheduleItem(id){
     const item=schedules.find(s=>s.id===id);
     if(!item) return;
     if(!isAdmin&&item.link){
-        window.open(item.link,'_blank','noopener,noreferrer');
+        window.open(safeLink(item.link),'_blank','noopener,noreferrer');
         return;
     }
     if(!isAdmin&&item.gotoTab){
@@ -3540,7 +3540,7 @@ function openScheduleEdit(id){
     schEditPendingFile=null;
     document.getElementById('schEditFileInput').value='';
     const fileInfo=document.getElementById('schEditFileInfo');
-    if(item.fileUrl){fileInfo.innerHTML=`📎 <a href="${esc(item.fileUrl)}" target="_blank" style="font-size:12px;">${esc(item.fileName||'첨부파일')}</a> <button onclick="removeSchEditFile()" style="border:none;background:none;cursor:pointer;color:#e53935;font-size:12px;">✕ 삭제</button>`;}
+    if(item.fileUrl){fileInfo.innerHTML=`📎 <a href="${esc(safeLink(item.fileUrl))}" target="_blank" style="font-size:12px;">${esc(item.fileName||'첨부파일')}</a> <button onclick="removeSchEditFile()" style="border:none;background:none;cursor:pointer;color:#e53935;font-size:12px;">✕ 삭제</button>`;}
     else{fileInfo.textContent='';}
     // 사이트 내 바로가기 셀렉트 생성
     const sel=document.getElementById('scheduleEditGoto');
@@ -4555,15 +4555,17 @@ async function clToggleCheck(postId, staffId){
     if(!isAdmin && staffId!==clMyStaffId()){
         showToast('본인 칸만 체크할 수 있습니다','error'); return;
     }
-    entry.checked=!entry.checked;
-    entry.checkedAt=entry.checked?Date.now():null;
+    // 체크 한 칸만 보낸다(다른 선생님이 동시에 누른 체크를 덮지 않게). 서버가 돌려준 최신 게시물로 바꾼다.
+    const want=!entry.checked;
+    entry.checked=want; entry.checkedAt=want?Date.now():null;
     renderChecklist();
-    const r=await api('PATCH','/api/items/checklist-posts/'+encodeURIComponent(postId),post);
-    if(!r||!r.success){
-        entry.checked=!entry.checked;
-        entry.checkedAt=entry.checked?Date.now():null;
+    const r=await apiRaw('PATCH','/api/checklist-posts/'+encodeURIComponent(postId)+'/entries/'+encodeURIComponent(staffId),{checked:want});
+    if(r.ok&&r.data&&r.data.post){
+        const i=checklistPosts.findIndex(p=>p.id===postId); if(i!==-1) checklistPosts[i]=r.data.post;
         renderChecklist();
-        showToast('저장 실패','error');
+    } else {
+        showToast((r.data&&r.data.error)||'저장 실패','error');
+        clLoad().then(renderChecklist);
     }
 }
 async function clRemoveEntry(postId, staffId){
@@ -4895,7 +4897,7 @@ function renderSections(){
             <div class="section-body">
                 ${items.map(it=>{
                     const hasLink=it.url&&it.url.trim();
-                    const linkAttr=hasLink?`href="${esc(it.url)}" target="_blank" rel="noopener noreferrer"`:'';
+                    const linkAttr=hasLink?`href="${esc(safeLink(it.url))}" target="_blank" rel="noopener noreferrer"`:'';
                     const tag=hasLink?'a':'span';
                     const cls=`section-item-text${hasLink?' has-link':''}${it.bold?' bold':''}`;
                     const fileHtml=it.fileName?`<a class="section-item-file" onclick="downloadFile('${sec.id}','${it.id}')" title="클릭하여 미리보기">📎 ${esc(it.fileName)} <span class="file-size">(${esc(it.fileSize||'')})</span></a>`:'';
@@ -5116,7 +5118,7 @@ function downloadFile(secId,itemId){
 }
 
 // ===== 파일 미리보기 모달 =====
-function openFilePreview(url,fileName,fileType){
+function openFilePreview(url,fileName,fileType){url=safeLink(url);if(url==='#'){showToast('열 수 없는 파일 주소입니다','error');return;}
     const body=document.getElementById('filePreviewModalBody');
     const title=document.getElementById('filePreviewModalTitle');
     const dlBtn=document.getElementById('filePreviewDownloadBtn');
@@ -5378,7 +5380,7 @@ function renderLinks(){
     let h='';
     f.forEach(l=>{
         const cat=categories.find(c=>c.id===l.category);const cls=cat?cat.cssClass:'cat-etc';const nm=cat?cat.name:'기타';
-        h+=`<a class="link-card" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" onclick="${isAdmin?'event.preventDefault()':''}">
+        h+=`<a class="link-card" href="${esc(safeLink(l.url))}" target="_blank" rel="noopener noreferrer" onclick="${isAdmin?'event.preventDefault()':''}">
             <div class="link-card-header"><div class="link-card-icon ${cls}">${l.favorite?'⭐':l.icon}</div>
             <div class="link-card-actions"><button class="btn-edit-card" onclick="event.preventDefault();event.stopPropagation();editLink('${l.id}')">✏️</button>
             <button class="btn-delete-card" onclick="event.preventDefault();event.stopPropagation();confirmDeleteLink('${l.id}')">🗑️</button></div></div>
@@ -5469,7 +5471,7 @@ function renderTrainingChecklist(){
     document.getElementById('trainingProgress').innerHTML=`<span class="progress-label">전체 연수</span><span class="progress-text">${trainings.length}건</span>`;
     tbody.innerHTML=f.map(t=>{
         const mb=t.method.includes('온라인')?'badge-online':t.method.includes('이수증')?'badge-submit':t.method.includes('자체')?'badge-self':'badge-group';
-        const linkBtn=t.link?`<a href="${esc(t.link)}" target="_blank" rel="noopener noreferrer" class="training-link-btn">🔗 바로가기</a> `:'';
+        const linkBtn=t.link?`<a href="${esc(safeLink(t.link))}" target="_blank" rel="noopener noreferrer" class="training-link-btn">🔗 바로가기</a> `:'';
         const adminBtns=isAdmin?`<td><div style="display:flex;gap:2px;"><button class="item-action-btn" onclick="openEditTraining('${t.id}')" title="수정">✏️</button><button class="item-action-btn delete" onclick="confirmDeleteTraining('${t.id}')" title="삭제">🗑️</button></div></td>`:'<td class="admin-link-edit-btn"></td>';
         if(isAdmin){
             return `<tr>
@@ -5657,7 +5659,7 @@ function ttShowColumn(colId){
     document.getElementById('ttInfoBody').innerHTML=`
         <div style="font-size:12px;color:var(--text-light);margin-bottom:10px;">조건어: ${esc((c.keywords||[]).join(', ')||'없음')}${(c.exclude||[]).length?' · 제외: '+esc(c.exclude.join(', ')):''}</div>
         ${miss.length?`<div style="display:flex;flex-wrap:wrap;gap:6px;">${miss.map(s=>`<span class="tt-chip miss">${esc(s.name)}</span>`).join('')}</div>`:'<div class="tt-status ok">🎉 전원 이수했습니다</div>'}`;
-    document.getElementById('ttInfoFooter').innerHTML=`<button class="btn btn-secondary" style="margin-right:auto" onclick="ttOpenExport('${colId}')">📥 이 항목 엑셀</button>${miss.length?`<button class="btn btn-secondary" onclick="ttCopy('${esc(miss.map(s=>s.name).join(', '))}')">📋 이름 복사</button>`:''}<button class="btn btn-primary" onclick="closeModal('ttInfoModal')">닫기</button>`;
+    document.getElementById('ttInfoFooter').innerHTML=`<button class="btn btn-secondary" style="margin-right:auto" onclick="ttOpenExport('${colId}')">📥 이 항목 엑셀</button>${miss.length?`<button class="btn btn-secondary" onclick="ttCopy('${escJs(miss.map(s=>s.name).join(', '))}')">📋 이름 복사</button>`:''}<button class="btn btn-primary" onclick="closeModal('ttInfoModal')">닫기</button>`;
     openModal('ttInfoModal');
 }
 function ttCopy(t){(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>showToast('복사했어요','success')).catch(()=>prompt('복사해서 쓰세요',t));}
@@ -5671,7 +5673,7 @@ function ttOpenCell(staffId,colId){
     document.getElementById('ttInfoBody').innerHTML=`
         ${cell?`<dl class="tt-kv" style="margin:0 0 14px;">
             <dt>구분</dt><dd>${cell.mark==='V'?'<span class="tt-chip ok">V 통합연수</span>':'<span class="tt-chip">개별연수</span>'}</dd>
-            <dt>이수증</dt><dd>${cell.fileUrl?`<a href="${esc(cell.fileUrl)}" target="_blank" rel="noopener">📄 ${esc(cell.fileName||'이수증 보기')}</a>`:'<span style="color:var(--text-light)">파일 없음</span>'}</dd>
+            <dt>이수증</dt><dd>${cell.fileUrl?`<a href="${esc(safeLink(cell.fileUrl))}" target="_blank" rel="noopener">📄 ${esc(cell.fileName||'이수증 보기')}</a>`:'<span style="color:var(--text-light)">파일 없음</span>'}</dd>
             <dt>등록</dt><dd>${esc(cell.by||'')} ${cell.at?esc(new Date(cell.at).toLocaleString('ko-KR')):''} ${cell.src==='import'?'(시트에서 가져옴)':''}</dd>
         </dl>`:'<div class="tt-status warn">아직 기록이 없습니다. 이수증 없이 직접 입력할 수도 있어요.</div>'}
         <div class="tt-field"><label>이수번호</label><input type="text" id="ttCellCert" value="${esc(v.certNo||'')}"></div>
@@ -6792,7 +6794,7 @@ function renderTrainingRegModalContent(tid){
         </tr>`;
     });
     const p=staff.length?Math.round(dc/staff.length*100):0;
-    const linkHtml=t.link?`<a href="${esc(t.link)}" target="_blank" rel="noopener noreferrer" class="training-link-btn" style="font-size:13px;padding:8px 18px;">🔗 연수 참가 바로가기</a>`:'';
+    const linkHtml=t.link?`<a href="${esc(safeLink(t.link))}" target="_blank" rel="noopener noreferrer" class="training-link-btn" style="font-size:13px;padding:8px 18px;">🔗 연수 참가 바로가기</a>`:'';
     document.getElementById('trainingRegModalBody').innerHTML=`
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
             <div class="progress-section" style="flex:1;min-width:180px;margin:0;">
@@ -6846,7 +6848,7 @@ function renderMyCheck(){
     const rows=applicable.map(t=>{
         const chk=rec[t.id]?.[s.id]?.confirmed||false;
         if(chk)done++;
-        const linkBtn=t.link?`<a href="${esc(t.link)}" target="_blank" rel="noopener noreferrer" class="training-link-btn" style="font-size:11px;padding:3px 10px;">🔗 참가</a>`:'';
+        const linkBtn=t.link?`<a href="${esc(safeLink(t.link))}" target="_blank" rel="noopener noreferrer" class="training-link-btn" style="font-size:11px;padding:3px 10px;">🔗 참가</a>`:'';
         return `<tr class="${chk?'completed-row':''}">
             <td style="text-align:center;font-weight:600">${t.no}</td>
             <td style="font-weight:600">${esc(t.name)}</td>
@@ -6990,10 +6992,12 @@ function showToast(msg,type=''){
     t.className=`toast ${type}`;t.innerHTML=`${type==='success'?'✅':type==='error'?'❌':'ℹ️'} ${msg}`;
     c.appendChild(t);setTimeout(()=>t.remove(),3000);
 }
-function esc(t){const d=document.createElement('div');d.textContent=t;return d.innerHTML;}
+function esc(t){return t==null?'':String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);} // 따옴표까지 이스케이프(속성값에 넣어도 안전, 2026-12-15 점검 S6)
 // 학부모가 낸 값은 믿지 않는다: 서명 그림은 data:image 만, 첨부 링크는 https 만, 속성에 넣을 때는 따옴표까지 바꾼다(감사 R1 #5)
 function safeImgSrc(v){return (typeof v==='string'&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v))?v:'';}
 function escAttr(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function escJs(t){return esc(String(t==null?'':t).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r?\n/g,'\\n'));} // 인라인 onclick 의 '…' 문자열 안에 넣는 값(점검 S6)
+function safeLink(u){if(typeof u!=='string')return '#';const s=u.replace(/[\u0000-\u0020\u007f-\u009f]/g,'');return (/^(javascript|vbscript|file):/i.test(s)||/^data:(text\/(html|xml|javascript)|image\/svg|application\/(xhtml|xml|javascript|ecmascript))/i.test(s))?'#':u;} // 저장된 링크의 스크립트 주소 차단(2026-12-15 점검 S6)
 function safeHttpUrl(u){return (typeof u==='string'&&/^https:\/\//i.test(u))?u:'#';}
 // 로그아웃·세션 만료 때 이 기기에 남기지 않을 값(공용 PC, 자문 4)
 const LOCAL_SESSION_KEYS=['airoom_auth_token','airoom_auth_role','airoom_ws_staffId','airoom_ws_name','airoom_pl_confirmer','airoom_codocs_scope','bannerData'];
@@ -7069,7 +7073,7 @@ function renderTabs(){
         if(idx<sorted.length-1) html+=`<button class="tab-move-btn" onclick="event.stopPropagation();moveTab('${tab.id}',1)" title="오른쪽">▶</button>`;
         html+=`</div>`;
         if(tab.type==='link'&&tab.href){
-            html+=`<a class="main-tab tab-link" href="${esc(tab.href)}" rel="noopener">${tab.icon} ${esc(tab.title)} <span class="tab-link-arrow">↗</span></a>`;
+            html+=`<a class="main-tab tab-link" href="${esc(safeLink(tab.href))}" rel="noopener">${tab.icon} ${esc(tab.title)} <span class="tab-link-arrow">↗</span></a>`;
         }else{
             html+=`<button class="main-tab${isActive?' active':''}" onclick="switchPage('${tab.id}',this)">${tab.icon} ${esc(tab.title)}</button>`;
         }
@@ -7208,7 +7212,7 @@ function renderCustomTabContent(tab,page){
             <div class="section-body">
                 ${items.map(it=>{
                     const hasLink=it.url&&it.url.trim();
-                    const linkAttr=hasLink?`href="${esc(it.url)}" target="_blank" rel="noopener noreferrer"`:'';
+                    const linkAttr=hasLink?`href="${esc(safeLink(it.url))}" target="_blank" rel="noopener noreferrer"`:'';
                     const tag=hasLink?'a':'span';
                     const cls=`section-item-text${hasLink?' has-link':''}${it.bold?' bold':''}`;
                     const fileHtml=it.fileName?`<a class="section-item-file" onclick="downloadCustomFile('${tab.id}','${sec.id}','${it.id}')" title="클릭하여 미리보기">📎 ${esc(it.fileName)} <span class="file-size">(${esc(it.fileSize||'')})</span></a>`:'';
@@ -11806,7 +11810,7 @@ function renderSignatures(){
         html+=`<div style="background:white;border:1px solid #eee;border-radius:12px;padding:12px;text-align:center;">
             <div style="font-size:11px;color:#888;margin-bottom:8px;">${esc(font.name)}</div>
             <canvas id="${cId}" style="width:100%;border:1px dashed #ddd;border-radius:8px;margin-bottom:8px;"></canvas>
-            <button onclick="downloadSigCanvas('${cId}','${esc(name)}')" style="padding:6px 16px;border:1px solid #ddd;border-radius:8px;background:white;font-size:12px;cursor:pointer;">다운로드 (PNG)</button>
+            <button onclick="downloadSigCanvas('${cId}','${escJs(name)}')" style="padding:6px 16px;border:1px solid #ddd;border-radius:8px;background:white;font-size:12px;cursor:pointer;">다운로드 (PNG)</button>
         </div>`;
     });
     container.innerHTML=html;
@@ -12018,7 +12022,7 @@ function renderStamps(){
             <div style="display:flex;align-items:center;justify-content:center;min-height:170px;">
                 <canvas id="${cId}" style="display:block;"></canvas>
             </div>
-            <button onclick="downloadStampCanvas('${cId}','${esc(name)}')" style="margin-top:10px;padding:8px 20px;border:none;border-radius:10px;background:linear-gradient(135deg,#e53935,#c62828);color:white;font-size:12px;cursor:pointer;font-weight:600;box-shadow:0 2px 6px rgba(198,40,40,0.3);transition:transform .15s;" onmouseenter="this.style.transform='scale(1.05)'" onmouseleave="this.style.transform='scale(1)'">📥 다운로드 (PNG)</button>
+            <button onclick="downloadStampCanvas('${cId}','${escJs(name)}')" style="margin-top:10px;padding:8px 20px;border:none;border-radius:10px;background:linear-gradient(135deg,#e53935,#c62828);color:white;font-size:12px;cursor:pointer;font-weight:600;box-shadow:0 2px 6px rgba(198,40,40,0.3);transition:transform .15s;" onmouseenter="this.style.transform='scale(1.05)'" onmouseleave="this.style.transform='scale(1)'">📥 다운로드 (PNG)</button>
         </div>`;
     });
     container.innerHTML=html;

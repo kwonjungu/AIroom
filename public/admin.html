@@ -132,11 +132,11 @@
                 </p>
                 <div class="form-group">
                     <label>선생님 접속 코드 (현재 접속 중인 분들에게 알려주세요)</label>
-                    <input type="text" id="newAccessCode" placeholder="새 접속 코드 (4자 이상)">
+                    <input type="text" id="newAccessCode" placeholder="새 접속 코드 (8자 이상)">
                 </div>
                 <div class="form-group">
                     <label>관리자 코드 (본인만 기억하세요!)</label>
-                    <input type="text" id="newAdminCode" placeholder="새 관리자 코드 (6자 이상)">
+                    <input type="text" id="newAdminCode" placeholder="새 관리자 코드 (8자 이상)">
                 </div>
                 <div style="display:flex;gap:8px;">
                     <button class="btn btn-primary" onclick="changeCodes()" style="flex:1;">암호화하여 저장</button>
@@ -176,7 +176,7 @@
 <script>
 let adminToken = localStorage.getItem('airoom_admin_token') || null;
 
-function esc(s) { if(!s) return ''; const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function esc(s) { if(!s) return ''; return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]); } // 따옴표까지 이스케이프(2026-12-15 점검 S6)
 
 function showToast(msg, type='') {
     const t = document.createElement('div');
@@ -384,7 +384,7 @@ async function clearSessions() {
     if (!confirm('본인을 제외한 모든 세션을 종료합니다. 계속하시겠습니까?')) return;
     const data = await adminApi('POST', '/api/admin/sessions/clear');
     if (data) {
-        showToast(`${data.cleared}개 세션이 종료되었습니다.`, 'success');
+        showToast(data.all ? '본인을 제외한 모든 세션이 종료되었습니다.' : `${data.cleared}개 세션이 종료되었습니다.`, 'success');
         loadSessions();
     }
 }
@@ -394,8 +394,8 @@ async function changeCodes() {
     const accessCode = document.getElementById('newAccessCode').value.trim();
     const adminCode = document.getElementById('newAdminCode').value.trim();
     if (!accessCode && !adminCode) { resultEl.innerHTML = '<span style="color:var(--accent);">변경할 코드를 하나 이상 입력해주세요.</span>'; return; }
-    if (accessCode && accessCode.length < 4) { resultEl.innerHTML = '<span style="color:var(--accent);">접속 코드는 4자 이상이어야 합니다.</span>'; return; }
-    if (adminCode && adminCode.length < 6) { resultEl.innerHTML = '<span style="color:var(--accent);">관리자 코드는 6자 이상이어야 합니다.</span>'; return; }
+    if (accessCode && accessCode.length < 8) { resultEl.innerHTML = '<span style="color:var(--accent);">접속 코드는 8자 이상이어야 합니다.</span>'; return; }
+    if (adminCode && adminCode.length < 8) { resultEl.innerHTML = '<span style="color:var(--accent);">관리자 코드는 8자 이상이어야 합니다.</span>'; return; }
 
     if (!confirm('정말 변경하시겠습니까?\n변경 후에는 새 코드로만 접속 가능합니다.')) return;
 
