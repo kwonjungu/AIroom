@@ -489,21 +489,40 @@ app.get(['/bap2', '/bap2/', '/bap3', '/bap3/'], (req, res) => {
 async function getAuthCodes() {
     // 시연본 공간의 설정에는 관리자 코드가 없어 기본값(admin1234)으로 통과하던 길을 끊는다(감사 R2 #1)
     if (isCopyNs()) throw new Error('copy namespace has no access codes');
-    let settings = {};
-    try { settings = (await readData('settings.json')) || {}; } catch (e) {}
-    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) settings = {};
+    // 2026-12-15 점검 S3: 읽기 실패를 '해시 없음'으로 오해해 공개된 기본 코드(1234/admin1234)로 바꿔 저장하던 길을 끊는다.
+    // 읽기 실패는 그대로 던져 로그인만 잠시 실패시킨다.
+    const raw = await readData('settings.json');
+    const corrupt = () => { const err = new Error('접속 코드 설정이 손상되었습니다. 관리자에게 알려 주세요.'); err.status = 503; return err; };
+    // 값이 있는데 객체가 아니면(문자열·배열·false 등) 손상으로 보고 초기화하지 않는다
+    if (raw !== null && raw !== undefined && !isPlainObject(raw)) throw corrupt();
+    const settings = raw || {};
+    if (settings.auth !== undefined && settings.auth !== null && !isPlainObject(settings.auth)) throw corrupt();
 
-    // 해시가 아직 없으면 (최초 실행) → 초기 비밀번호를 해시로 변환 후 저장
-    if (!settings.auth || !settings.auth.accessHash) {
-        const access = hashPassword(DEFAULT_ACCESS_CODE);
-        const admin = hashPassword(DEFAULT_ADMIN_CODE);
-        settings.auth = {
-            accessHash: access.hash, accessSalt: access.salt,
-            adminHash: admin.hash, adminSalt: admin.salt
-        };
+    // 해시가 아직 없으면 (최초 실행) → 초기 비밀번호를 해시로 변환 후 저장.
+    // 운영(Vercel)에서는 기본 코드로 스스로 초기화하지 않는다: 해시가 사라졌다면 사람이 확인해야 하는 사고다.
+    if (!authCodesComplete(settings.auth) && IS_VERCEL && process.env.ALLOW_DEFAULT_CODES !== '1') {
+        const err = new Error('접속 코드 설정을 찾지 못했습니다. 관리자에게 알려 주세요.'); err.status = 503; throw err;
+    }
+    if (!authCodesComplete(settings.auth)) {
+        // 로컬 개발: 빠진 쪽만 기본 코드로 채운다(있는 해시는 그대로)
+        const a = isPlainObject(settings.auth) ? { ...settings.auth } : {};
+        // 해시·salt 둘 다 아예 없을 때만 채운다. 하나라도 값이 있으면(false·0·손상 문자열 포함) 손대지 않고 아래 검사에서 멈춘다.
+        const absent = k => a[k] === undefined || a[k] === null;
+        if (absent('accessHash') && absent('accessSalt')) { const h = hashPassword(DEFAULT_ACCESS_CODE); a.accessHash = h.hash; a.accessSalt = h.salt; }
+        if (absent('adminHash') && absent('adminSalt')) { const h = hashPassword(DEFAULT_ADMIN_CODE); a.adminHash = h.hash; a.adminSalt = h.salt; }
+        // 값은 있는데 형식이 깨진 해시는 덮어쓰지 않고 사람에게 알린다(저장도 반환도 하지 않음)
+        if (!authCodesComplete(a)) { const err = new Error('접속 코드 설정이 손상되었습니다. 관리자에게 알려 주세요.'); err.status = 503; throw err; }
+        settings.auth = a;
         await writeData('settings.json', settings);
     }
     return settings.auth;
+}
+// 네 값(접속·관리자 해시와 salt)이 모두 있어야 쓸 수 있는 인증 설정이다(하나라도 없으면 로그인 비교가 오류로 끝난다)
+function authCodesComplete(a) {
+    // hashPassword 형식: pbkdf2 64바이트 → 16진수 128자, salt 16바이트 → 16진수 32자
+    return !!a && typeof a === 'object'
+        && ['accessHash', 'adminHash'].every(k => typeof a[k] === 'string' && /^[0-9a-f]{128}$/.test(a[k]))
+        && ['accessSalt', 'adminSalt'].every(k => typeof a[k] === 'string' && /^[0-9a-f]{32}$/.test(a[k]));
 }
 
 // 로그인 (인증코드 검증 + 브루트포스 방어)
@@ -513,7 +532,9 @@ app.post('/api/auth/login', rateLimit('auth-login', 60, 60000), loginLockGate, a
     const { code } = req.body;
     if (!code) return res.status(400).json({ error: '인증 코드를 입력해주세요.' });
 
-    const auth = await getAuthCodes();
+    let auth;
+    try { auth = await getAuthCodes(); }
+    catch (e) { return res.status(503).json({ error: e.status === 503 ? e.message : '인증 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.' }); }
 
     let role = null;
     try {
@@ -660,6 +681,9 @@ async function readData(filename) {
             return null;
         } catch (e) {
             console.error('Redis 읽기 최종 실패 ('+key+'):', e.message);
+            // 2026-12-15 점검 D4: 예전엔 여기서 defaults 파일을 돌려줘, 뒤이은 쓰기가 운영 자료 전체를 초기값으로 덮을 수 있었다.
+            // 서버(Vercel)에서는 실패를 그대로 알린다(화면은 오류로 보고, 저장 경로는 쓰지 않는다). 로컬 개발은 파일 폴백 유지.
+            if (IS_VERCEL) { const err = new Error('데이터를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'); err.status = 503; throw err; }
             return readFile(filename);
         }
     }
@@ -669,6 +693,11 @@ async function readData(filename) {
 
 async function writeData(filename, data) {
     const key = KV_KEYS[filename] && nsKey(KV_KEYS[filename]);
+    // 운영(Vercel)은 파일에 쓸 수 없다: Redis 가 없거나 KV_KEYS 등록이 빠졌으면 저장하지 않고 '성공'이라 답하던 것을 오류로 알린다(점검 D4)
+    if (IS_VERCEL && !(redis && key)) {
+        console.error('저장소 없음 — 저장 거절:', filename, redis ? 'KV_KEYS 미등록' : 'Redis 미연결');
+        const err = new Error('데이터 저장 실패 - 잠시 후 다시 시도해주세요'); err.status = 503; throw err;
+    }
     // Upstash Redis 연결 시: Redis에 저장
     if (redis && key) {
         try {
@@ -745,7 +774,10 @@ async function keepSettingsSecrets(incoming) {
     if (!isPlainObject(incoming)) throw docError(400, '설정 값 형식이 올바르지 않습니다.');
     const body = stripSettingsSecrets(incoming);
     const cur = await readData('settings.json');
-    if (isPlainObject(cur) && cur.auth) body.auth = cur.auth;
+    if (isPlainObject(cur) && authCodesComplete(cur.auth)) body.auth = cur.auth;
+    // 저장된 코드 해시를 확인하지 못했으면 설정 저장을 거절한다(해시 없이 저장되면 다음 로그인에서 코드가 사라진다 — 점검 S3).
+    // 시연용 카피본 설정에는 원래 코드가 없으므로(로그인 없이 쓰는 공간) 이 검사에서 뺀다. 화면이 보낸 auth 는 위에서 이미 걷어냈다.
+    else if (IS_VERCEL && !isCopyNs()) throw docError(503, '설정을 확인하지 못해 저장하지 않았습니다. 잠시 후 다시 시도해 주세요.');
     return body;
 }
 
@@ -1938,6 +1970,8 @@ app.get('/api/export', requireAdmin, async (req, res) => {
 app.post('/api/import', requireAdmin, async (req, res) => {
     try {
         const { links, categories, sections, trainings, staff, trainingRecords, schedules, tabs, settings, news, collections, esignDocs, tdistDocs } = req.body;
+        // 설정 검증을 먼저 끝낸다: 검증이 실패했는데 다른 자료만 먼저 저장되는 반쪽 가져오기를 막는다(점검 S3)
+        const settingsBody = settings ? await keepSettingsSecrets(settings) : null;
         const writes = [];
         if (links) writes.push(writeData('links.json', links));
         if (categories) writes.push(writeData('categories.json', categories));
@@ -1947,7 +1981,7 @@ app.post('/api/import', requireAdmin, async (req, res) => {
         if (trainingRecords) writes.push(writeData('training-records.json', trainingRecords));
         if (schedules) writes.push(writeData('schedules.json', schedules));
         if (tabs) writes.push(writeData('tabs.json', tabs));
-        if (settings) writes.push(keepSettingsSecrets(settings).then(s => writeData('settings.json', s)));
+        if (settingsBody) writes.push(writeData('settings.json', settingsBody));
         if (news) writes.push(writeData('news.json', news));
         if (collections) writes.push(writeData('collections.json', collections.map ? collections.map(d => d && typeof d === 'object' && typeof d.password === 'string' ? { ...d, password: hashDocPassword(d.password) } : d) : collections));
         if (esignDocs) writes.push(writeData('esign-docs.json', esignDocs.map ? esignDocs.map(d => d && typeof d === 'object' && typeof d.password === 'string' ? { ...d, password: hashDocPassword(d.password) } : d) : esignDocs));
@@ -2322,30 +2356,60 @@ app.delete('/api/bap/auth/account', bapAuth, async (req, res) => {
 
 // ===== Firebase Storage 다운로드 프록시 (CORS 우회) =====
 const https = require('https');
+// 2026-12-15 보안 점검 S1: 예전에는 storage.googleapis.com 의 아무 버킷이나 원본 Content-Type(HTML 포함) 그대로
+// 우리 도메인에서 보여 줘, 외부인이 만든 HTML 이 같은 출처에서 실행돼 로그인 토큰을 읽을 수 있었다(카피본 경로는 로그인도 없음).
+// 이제 ① 우리 버킷만 ② 카피본은 copy/ 아래 파일만 ③ 항상 내려받기(attachment)+nosniff 로만 보낸다. 주소(?token=)는 로그에 남기지 않는다.
+const PROXY_MAX_BYTES = 100 * 1024 * 1024;
+function proxyObjectPath(u) {
+    // firebasestorage.googleapis.com/v0/b/<bucket>/o/<인코딩된 경로> | storage.googleapis.com/<bucket>/<경로>
+    if (u.hostname === 'firebasestorage.googleapis.com') {
+        const m = u.pathname.match(/^\/v0\/b\/([^/]+)\/o\/([^/]+)$/);
+        if (!m) return null;
+        try { return { bucket: decodeURIComponent(m[1]), path: decodeURIComponent(m[2]) }; } catch (e) { return null; }
+    }
+    if (u.hostname === 'storage.googleapis.com') {
+        const m = u.pathname.match(/^\/([^/]+)\/(.+)$/);
+        if (!m) return null;
+        try { return { bucket: decodeURIComponent(m[1]), path: decodeURIComponent(m[2]) }; } catch (e) { return null; }
+    }
+    return null;
+}
 app.get('/api/proxy-download', requireAuth, (req, res) => {
-    const url = req.query.url;
-    console.log('[proxy] 요청 URL:', url);
+    const url = typeof req.query.url === 'string' ? req.query.url : '';
     if (!url) return res.status(400).json({ error: 'url 파라미터 필요' });
-    // Firebase Storage URL만 허용 — URL 파싱으로 정확한 도메인 검증
     let parsedUrl;
     try { parsedUrl = new URL(url); } catch (e) {
         return res.status(400).json({ error: '잘못된 URL 형식입니다.' });
     }
-    const allowedHosts = ['firebasestorage.googleapis.com', 'storage.googleapis.com'];
-    if (!allowedHosts.includes(parsedUrl.hostname)) {
-        return res.status(403).json({ error: '허용되지 않는 URL' });
-    }
-    https.get(url, (proxyRes) => {
-        console.log('[proxy] 응답 상태:', proxyRes.statusCode);
+    const bucket = process.env.FIREBASE_STORAGE_BUCKET || '';
+    if (!bucket) return res.status(503).json({ error: '저장소 설정이 없어 내려받을 수 없습니다.' });
+    const obj = parsedUrl.protocol === 'https:' && !parsedUrl.port ? proxyObjectPath(parsedUrl) : null;
+    if (!obj || obj.bucket !== bucket) return res.status(403).json({ error: '허용되지 않는 URL' });
+    if (isCopyNs() && !obj.path.startsWith('copy/')) return res.status(403).json({ error: '시연용 카피본에서는 시연 파일만 내려받을 수 있습니다.', copy: true });
+    https.get(parsedUrl, (proxyRes) => {
         if (proxyRes.statusCode !== 200) {
-            return res.status(proxyRes.statusCode).json({ error: '원본 다운로드 실패: ' + proxyRes.statusCode });
+            proxyRes.resume();
+            return res.status(proxyRes.statusCode === 404 ? 404 : 502).json({ error: '원본 다운로드 실패: ' + proxyRes.statusCode });
         }
+        const len = Number(proxyRes.headers['content-length'] || 0);
+        if (len > PROXY_MAX_BYTES) { proxyRes.destroy(); return res.status(413).json({ error: '파일이 너무 큽니다.' }); }
+        // HTML·SVG 를 우리 도메인에서 실행시키지 않는다: 형식은 그대로 알려 주되 항상 내려받기로, 형식 추측 금지
         res.setHeader('Content-Type', proxyRes.headers['content-type'] || 'application/octet-stream');
-        if (proxyRes.headers['content-length']) res.setHeader('Content-Length', proxyRes.headers['content-length']);
+        res.setHeader('Content-Disposition', 'attachment');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+        res.setHeader('Cache-Control', 'private, no-store');
+        if (len) res.setHeader('Content-Length', String(len));
+        // 길이를 알리지 않는 응답도 실제로 흘려보낸 양으로 상한을 건다
+        let sent = 0;
+        proxyRes.on('data', chunk => {
+            sent += chunk.length;
+            if (sent > PROXY_MAX_BYTES) { proxyRes.destroy(); res.destroy(); }
+        });
         proxyRes.pipe(res);
     }).on('error', (e) => {
         console.error('[proxy] 에러:', e.message);
-        res.status(500).json({ error: e.message });
+        if (!res.headersSent) res.status(502).json({ error: '원본 다운로드 실패' });
     });
 });
 
@@ -2736,7 +2800,8 @@ app.get('/api/ai/pptx/history', requireAuth, async (req, res) => {
 // 히스토리 전체 삭제
 app.delete('/api/ai/pptx/history', requireAuth, async (req, res) => {
     try {
-        await writeData(PPTX_HISTORY_FILE, []);
+        // pptx-history 는 KV_KEYS 에 없어 운영(Vercel)에는 애초에 저장되지 않는다 → 지울 것이 없으니 바로 성공
+        if (!(IS_VERCEL && !KV_KEYS[PPTX_HISTORY_FILE])) await writeData(PPTX_HISTORY_FILE, []);
         res.json({ success: true, cleared: true });
     } catch (e) { res.status(500).json({ error: e.message }); }
 });

@@ -2579,8 +2579,7 @@ async function api(m,u,b){
         return data;
     }catch(e){
         console.error('API 오류:',m,u,e);
-        if(m!=='GET')showToast('서버 저장 실패 (로컬 백업 중)','error');
-        setTimeout(saveToLocal,100);
+        if(m!=='GET'){showToast('서버 저장 실패 (로컬 백업 중)','error');setTimeout(saveToLocal,100);}
         return null;
     }
 }
@@ -2699,6 +2698,7 @@ async function init(){
     initFirebase(); // Firebase Storage 비동기 초기화 (병렬)
     loadBanner(); // 배너 이미지 로드
     try{
+        window._serverFailKeys=[];
         const results=await Promise.all([
             api('GET','/api/categories'),api('GET','/api/links'),api('GET','/api/trainings'),
             api('GET','/api/staff'),api('GET','/api/training-records'),api('GET','/api/sections'),
@@ -2706,29 +2706,43 @@ async function init(){
             api('GET','/api/collections'),api('GET','/api/esign-docs'),api('GET','/api/checklist-posts'),
             api('GET','/api/checklist-extra-staff')
         ]);
+        const _initKeys=['categories','links','trainings','staff','trainingRecords','sections','schedules','tabsConfig','newsPosts','collections','esignDocs','checklistPosts','checklistExtraStaff'];
+        _initKeys.forEach((k,i)=>{if(results[i]===null||(results[i]&&results[i]._fallback))window._serverFailKeys.push(k);});
         categories=results[0]||[];links=results[1]||[];trainings=results[2]||[];
         staff=results[3]||[];trainingRecords=results[4]||{};sections=results[5]||[];schedules=results[6]||[];
         tabsConfig=results[7]||[];newsPosts=results[8]||[];collections=results[9]||[];esignDocs=results[10]||[];
         checklistPosts=results[11]||[];
         checklistExtraStaff=results[12]||[];
-        // 서버 데이터가 비었으면 localStorage 백업에서 복원
+        // 서버 데이터가 비었으면 localStorage 백업에서 복원 (서버에는 자동 저장하지 않음)
+        window._backupOnlyKeys=[];
         const backup=loadFromLocal();
         if(backup){
-            // 서버 비어있을 때만 localStorage 백업에서 복구 — replace로 락 안에서 직렬화
-            if(isEmptyData(categories)&&!isEmptyData(backup.categories)){categories=backup.categories;replaceItems('categories',categories);}
-            if(isEmptyData(links)&&!isEmptyData(backup.links)){links=backup.links;replaceItems('links',links);}
-            if(isEmptyData(trainings)&&!isEmptyData(backup.trainings)){trainings=backup.trainings;replaceItems('trainings',trainings);}
-            if(isEmptyData(staff)&&!isEmptyData(backup.staff)){staff=backup.staff;replaceItems('staff',staff);}
-            if(isEmptyData(trainingRecords)&&!isEmptyData(backup.trainingRecords)){trainingRecords=backup.trainingRecords;api('POST','/api/training-records',trainingRecords);}
-            if(isEmptyData(sections)&&!isEmptyData(backup.sections)){sections=backup.sections;replaceItems('sections',sections);}
-            if(isEmptyData(tabsConfig)&&!isEmptyData(backup.tabsConfig)){tabsConfig=backup.tabsConfig;replaceItems('tabs',tabsConfig);}
+            if(isEmptyData(categories)&&!isEmptyData(backup.categories)){categories=backup.categories;window._backupOnlyKeys.push('categories');}
+            if(isEmptyData(links)&&!isEmptyData(backup.links)){links=backup.links;window._backupOnlyKeys.push('links');}
+            if(isEmptyData(trainings)&&!isEmptyData(backup.trainings)){trainings=backup.trainings;window._backupOnlyKeys.push('trainings');}
+            if(isEmptyData(staff)&&!isEmptyData(backup.staff)){staff=backup.staff;window._backupOnlyKeys.push('staff');}
+            if(isEmptyData(schedules)&&!isEmptyData(backup.schedules)){schedules=backup.schedules;window._backupOnlyKeys.push('schedules');}
+            if(isEmptyData(trainingRecords)&&!isEmptyData(backup.trainingRecords)){trainingRecords=backup.trainingRecords;window._backupOnlyKeys.push('trainingRecords');}
+            if(isEmptyData(sections)&&!isEmptyData(backup.sections)){sections=backup.sections;window._backupOnlyKeys.push('sections');}
+            if(isEmptyData(tabsConfig)&&!isEmptyData(backup.tabsConfig)){tabsConfig=backup.tabsConfig;window._backupOnlyKeys.push('tabsConfig');}
+        }
+        if(window._backupOnlyKeys.length>0){
+            showToast('서버 자료를 불러오지 못해 이 PC의 임시 사본을 보여 줍니다. 저장하면 서버 최신 자료와 다를 수 있으니 새로고침 후 다시 확인해 주세요.','error');
         }
         saveToLocal();
     }catch(e){
         console.error('초기화 오류:',e);
-        // 서버 완전 실패 시 localStorage에서 복원
+        // 서버 완전 실패 시 localStorage에서 복원 (서버에는 자동 저장하지 않음)
+        window._serverFailKeys=['categories','links','trainings','staff','trainingRecords','sections','schedules','tabsConfig','newsPosts','collections','esignDocs','checklistPosts','checklistExtraStaff'];
+        window._backupOnlyKeys=[];
         const backup=loadFromLocal();
-        if(backup){categories=backup.categories||[];links=backup.links||[];trainings=backup.trainings||[];staff=backup.staff||[];trainingRecords=backup.trainingRecords||{};sections=backup.sections||[];tabsConfig=backup.tabsConfig||[];}
+        if(backup){
+            ['categories','links','trainings','staff','trainingRecords','sections','schedules','tabsConfig'].forEach(k=>{if(!isEmptyData(backup[k]))window._backupOnlyKeys.push(k);});
+            categories=backup.categories||[];links=backup.links||[];trainings=backup.trainings||[];staff=backup.staff||[];trainingRecords=backup.trainingRecords||{};sections=backup.sections||[];schedules=backup.schedules||[];tabsConfig=backup.tabsConfig||[];
+            if(window._backupOnlyKeys.length>0){
+                showToast('서버 자료를 불러오지 못해 이 PC의 임시 사본을 보여 줍니다. 저장하면 서버 최신 자료와 다를 수 있으니 새로고침 후 다시 확인해 주세요.','error');
+            }
+        }
     }
     await initTabsConfig();
     updateDate();renderTabs();renderSections();renderCategoryTabs();renderLinks();updateStats();
@@ -7290,15 +7304,16 @@ async function initTabsConfig(){
     // order 정렬 보정
     tabsConfig.sort((a,b)=>a.order-b.order);
     tabsConfig.forEach((t,i)=>t.order=i);
+    const _bk=k=>(Array.isArray(window._backupOnlyKeys)&&window._backupOnlyKeys.includes(k))||(Array.isArray(window._serverFailKeys)&&window._serverFailKeys.includes(k));
     // 변경분만 서버에 PATCH (다른 사용자 동시 수정 안전)
-    if(tabsToPatch.length){
+    if(tabsToPatch.length&&!_bk('tabsConfig')){
         await Promise.all(tabsToPatch.map(t=>patchItem('tabs',t.id,t).catch(()=>{})));
     }
     // 교무실 홈 섹션 정리 (구버전 부서별 섹션 제거)
     const deptSectionIds=['sec-sports','sec-it','sec-academic'];
     const toRemove=sections.filter(s=>deptSectionIds.includes(s.id)).map(s=>s.id);
     sections=sections.filter(s=>!deptSectionIds.includes(s.id));
-    if(toRemove.length){
+    if(toRemove.length&&!_bk('sections')){
         await Promise.all(toRemove.map(id=>removeItem('sections',id).catch(()=>{})));
     }
 }
@@ -8254,14 +8269,11 @@ async function getFileBlob(f){
     if(f.storagePath&&firebaseStorage){
         try{
             url=await firebaseStorage.ref().child(f.storagePath).getDownloadURL();
-            console.log('Firebase URL 획득:',url);
         }catch(e){console.error('getDownloadURL 실패:',f.storagePath,e);}
     }
     if(!url) throw new Error('다운로드 URL 없음');
-    console.log('다운로드 시도 URL:',url);
     // 서버 프록시 경유 (CORS 우회) — requireAuth 보호 엔드포인트라 토큰 헤더 필수
     const proxyUrl='/api/proxy-download?url='+encodeURIComponent(url);
-    console.log('프록시 요청:',proxyUrl);
     const headers={};
     if(authToken)headers['X-Auth-Token']=authToken;
     const resp=await fetch(proxyUrl,{headers});
