@@ -11,12 +11,52 @@ app.set('trust proxy', true);
 // 보안 헤더(2026-12-17 점검 D배치). Vercel 에서는 정적 파일을 CDN 이 바로 내주므로 vercel.json headers 에도 같은 값을 둔다.
 // 클릭재킹 방지(X-Frame-Options)는 학생·연수용 페이지(vibecoding·vibe-v2·calandar)를 다른 곳에 넣어 쓸 수 있게 빼 둔다.
 app.disable('x-powered-by');
+const { CSP_REPORT_ONLY, CSP_REPORT_ONLY_EMBED } = require('./lib/csp');
 const FRAME_OPEN = /^\/(vibecoding|vibe-v2|calandar|calendar)(\.html)?(\/|$)/; // vercel.json source 처럼 대소문자를 가린다
 app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     if (!FRAME_OPEN.test(req.path)) res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    // CSP Report-Only: Vercel 에서는 vercel.json headers 가 붙이므로(함수 응답 포함) 여기서는 로컬 실행 때만 — 보고 중복 방지
+    if (!process.env.VERCEL && !req.path.startsWith('/api/')) {
+        res.setHeader('Content-Security-Policy-Report-Only', FRAME_OPEN.test(req.path) ? CSP_REPORT_ONLY_EMBED : CSP_REPORT_ONLY);
+    }
     next();
+});
+// CSP 위반 보고(브라우저가 자동으로 보냄, 인증 없음). 하루 단위로 (지시어·막힌 출처·페이지 경로) 개수만 센다.
+// 서명·배부 링크 토큰과 쿼리스트링은 남기지 않는다. 관리자는 GET /api/csp-report 로 본다.
+const cspMem = new Map();
+const cspOrigin = u => { try { if (!u || /^(inline|eval|data|blob|wasm-eval|trusted-types-sink)$/.test(u)) return u || '-'; const x = new URL(u); return x.protocol === 'data:' || x.protocol === 'blob:' ? x.protocol.slice(0, -1) : x.origin; } catch (e) { return String(u).slice(0, 40); } };
+const cspPath = u => { try { const pth = new URL(u).pathname; return pth.replace(/^\/(copy\/)?(sign|doc)\/[^/]+/, '/$1$2/:token').slice(0, 80); } catch (e) { return '-'; } };
+app.post('/api/csp-report', rateLimit('csp-report', 60, 60 * 1000),
+    express.json({ type: ['application/csp-report', 'application/reports+json', 'application/json'], limit: '16kb' }),
+    async (req, res) => {
+        res.status(204).end();
+        try {
+            const list = Array.isArray(req.body) ? req.body.map(r => r && r.body) : [req.body && req.body['csp-report']];
+            const day = new Date().toISOString().slice(0, 10);
+            for (const r of list.slice(0, 10)) {
+                if (!r || typeof r !== 'object') continue;
+                const dir = String(r['effective-directive'] || r.effectiveDirective || r['violated-directive'] || '-').split(' ')[0].slice(0, 30);
+                const field = [dir, cspOrigin(r['blocked-uri'] || r.blockedURL), cspPath(r['document-uri'] || r.documentURL)].join(' ');
+                if (redis) {
+                    try { const k = 'csp:report:' + day; if (Number(await redis.hlen(k)) >= 500 && !(await redis.hexists(k, field))) continue; const n = await redis.hincrby(k, field, 1); if (n === 1) { await redis.expire(k, 30 * 86400); console.log('[CSP]', field); } continue; } catch (e) { /* 메모리로 */ }
+                }
+                if (cspMem.size < 2000) cspMem.set(day + '|' + field, (cspMem.get(day + '|' + field) || 0) + 1);
+            }
+        } catch (e) { /* 보고 실패는 무시 */ }
+    });
+app.get('/api/csp-report', requireAdmin, async (req, res) => {
+    const days = Math.min(Math.max(parseInt(req.query.days, 10) || 7, 1), 30);
+    const out = {};
+    for (let i = 0; i < days; i++) {
+        const day = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+        let h = null;
+        if (redis) { try { h = await redis.hgetall('csp:report:' + day); } catch (e) { h = null; } }
+        if (!h) { h = {}; for (const [k, v] of cspMem) if (k.startsWith(day + '|')) h[k.slice(day.length + 1)] = v; }
+        if (Object.keys(h).length) out[day] = h;
+    }
+    res.json(out);
 });
 const LOCAL_DATA_DIR = path.join(__dirname, 'data');
 // Upstash 직접 or Vercel 마켓플레이스(KV_REST_API_*) 둘 다 지원

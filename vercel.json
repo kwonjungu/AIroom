@@ -69,6 +69,24 @@
           "value": "SAMEORIGIN"
         }
       ]
+    },
+    {
+      "source": "/((?!(?:api/|vibecoding|vibe-v2|calandar|calendar|연습소|용천이|%EC%97%B0%EC%8A%B5%EC%86%8C|%EC%9A%A9%EC%B2%9C%EC%9D%B4)).*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy-Report-Only",
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://www.gstatic.com https://docs.opencv.org https://cdn.tailwindcss.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: blob: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; connect-src 'self' data: blob: https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firebasestorage.googleapis.com https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://tessdata.projectnaptha.com https://raw.githubusercontent.com https://fonts.googleapis.com https://fonts.gstatic.com https://blockly-demo.appspot.com; worker-src 'self' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; frame-src 'self' blob: https://www.youtube.com https://firebasestorage.googleapis.com https://*.firebaseapp.com; media-src 'self' blob: data: https://blockly-demo.appspot.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; report-uri /api/csp-report"
+        }
+      ]
+    },
+    {
+      "source": "/((?:vibecoding|vibe-v2|calandar|calendar)(?:\\.html)?(?:/.*)?)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy-Report-Only",
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://www.gstatic.com https://docs.opencv.org https://cdn.tailwindcss.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: blob: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; connect-src 'self' data: blob: https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firebasestorage.googleapis.com https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://tessdata.projectnaptha.com https://raw.githubusercontent.com https://fonts.googleapis.com https://fonts.gstatic.com https://blockly-demo.appspot.com; worker-src 'self' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; frame-src 'self' blob: https://www.youtube.com https://firebasestorage.googleapis.com https://*.firebaseapp.com; media-src 'self' blob: data: https://blockly-demo.appspot.com; object-src 'none'; base-uri 'self'; form-action 'self'; report-uri /api/csp-report"
+        }
+      ]
     }
   ]
 }
