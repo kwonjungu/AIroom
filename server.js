@@ -11,7 +11,7 @@ app.set('trust proxy', true);
 // 보안 헤더(2026-12-17 점검 D배치). Vercel 에서는 정적 파일을 CDN 이 바로 내주므로 vercel.json headers 에도 같은 값을 둔다.
 // 클릭재킹 방지(X-Frame-Options)는 학생·연수용 페이지(vibecoding·vibe-v2·calandar)를 다른 곳에 넣어 쓸 수 있게 빼 둔다.
 app.disable('x-powered-by');
-const FRAME_OPEN = /^\/(vibecoding|vibe-v2|calandar|calendar)(\.html)?(\/|$)/i;
+const FRAME_OPEN = /^\/(vibecoding|vibe-v2|calandar|calendar)(\.html)?(\/|$)/; // vercel.json source 처럼 대소문자를 가린다
 app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
