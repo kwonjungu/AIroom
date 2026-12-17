@@ -211,7 +211,7 @@ async function render() {
     if (docData.pdfData) {
         try {
             const bytes = base64ToUint8(docData.pdfData);
-            pdfDoc = await pdfjsLib.getDocument({data:bytes}).promise;
+            pdfDoc = await pdfjsLib.getDocument({isEvalSupported:false,data:bytes}).promise;
             initialWidth = document.getElementById('pdfContainer').clientWidth;
             await renderPages();
         } catch(e) {

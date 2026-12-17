@@ -69,7 +69,7 @@ function restorePdfjsGlobal() { if (PJ && window.pdfjsLib !== PJ) window.pdfjsLi
 async function openPdf(bytes) {
   const lib = await pdfjs();
   // pdf.js 는 넘긴 버퍼를 일꾼에게 넘겨 비우므로 늘 복사본을 준다
-  return lib.getDocument({ data: bytes.slice(0), cMapUrl: PDFJS + 'cmaps/', cMapPacked: true, standardFontDataUrl: PDFJS + 'standard_fonts/' }).promise;
+  return lib.getDocument({isEvalSupported:false,data: bytes.slice(0), cMapUrl: PDFJS + 'cmaps/', cMapPacked: true, standardFontDataUrl: PDFJS + 'standard_fonts/' }).promise;
 }
 let fontBytesP = null;
 function fontBytes() {

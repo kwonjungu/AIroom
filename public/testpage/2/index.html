@@ -5109,7 +5109,7 @@ async function renderPdfPreview(url){
     if(!container)return;
     try{
         if(!window.pdfjsLib)throw new Error('PDF.js 미로드');
-        const pdf=await pdfjsLib.getDocument({url,cMapUrl:'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',cMapPacked:true}).promise;
+        const pdf=await pdfjsLib.getDocument({isEvalSupported:false,url,cMapUrl:'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',cMapPacked:true}).promise;
         container.innerHTML='';
         const containerWidth=container.clientWidth-24;
         for(let i=1;i<=pdf.numPages;i++){
@@ -5822,7 +5822,7 @@ async function ttHandleFile(file){
     try{
         if(isPdf){
             await ttEnsurePdfjs();
-            const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer()),cMapUrl:TT_PDFJS+'cmaps/',cMapPacked:true}).promise;
+            const pdf=await pdfjsLib.getDocument({isEvalSupported:false,data:new Uint8Array(await file.arrayBuffer()),cMapUrl:TT_PDFJS+'cmaps/',cMapPacked:true}).promise;
             let text='';
             const pages=Math.min(pdf.numPages,6);
             for(let i=1;i<=pages;i++){
@@ -8203,7 +8203,7 @@ async function renderPdfPreview(){
     grid.innerHTML='<div style="text-align:center;padding:20px;color:var(--text-light);">미리보기 생성 중...</div>';
     const f=pdfToolFiles[0];
     try{
-        const pdf=await pdfjsLib.getDocument({data:new Uint8Array(f.data)}).promise;
+        const pdf=await pdfjsLib.getDocument({isEvalSupported:false,data:new Uint8Array(f.data)}).promise;
         pdfPreviewPdfRef=pdf;
         const numPages=pdf.numPages;
         const lazy=numPages>=50;
@@ -8411,7 +8411,7 @@ async function pdfCompress(){
     const src=await PDFLib.PDFDocument.load(pdfToolFiles[0].data,{ignoreEncryption:true});
     // 이미지 품질 조정으로 압축
     const scale=level==='high'?0.5:level==='medium'?0.7:0.85;
-    const pdf=await pdfjsLib.getDocument({data:new Uint8Array(pdfToolFiles[0].data)}).promise;
+    const pdf=await pdfjsLib.getDocument({isEvalSupported:false,data:new Uint8Array(pdfToolFiles[0].data)}).promise;
     const newDoc=await PDFLib.PDFDocument.create();
     for(let p=1;p<=pdf.numPages;p++){
         pdfShowProgress(10+75*(p/pdf.numPages),'페이지 '+p+'/'+pdf.numPages+' 압축 중...');
@@ -8484,7 +8484,7 @@ async function pdfImg2Pdf(){
 async function pdfPdf2Img(){
     const format=document.getElementById('pdfImgFormat')?.value||'jpeg';
     const scale=parseFloat(document.getElementById('pdfImgScale')?.value||'2');
-    const pdf=await pdfjsLib.getDocument({data:new Uint8Array(pdfToolFiles[0].data)}).promise;
+    const pdf=await pdfjsLib.getDocument({isEvalSupported:false,data:new Uint8Array(pdfToolFiles[0].data)}).promise;
     // 메모리 사전 경고: 모든 페이지 blob을 누적하므로 큰 PDF는 OOM 위험 (특히 모바일)
     const numPages=pdf.numPages;
     // 대략적 추정: A4 한 페이지가 scale=2일 때 ~2MB, scale=3일 때 ~4.5MB (JPEG)
@@ -10231,7 +10231,7 @@ async function aiPptxHandleFiles(fileList){
 
 async function aiPptxExtractPdf(file){
     const buf=await file.arrayBuffer();
-    const pdf=await pdfjsLib.getDocument({data:buf}).promise;
+    const pdf=await pdfjsLib.getDocument({isEvalSupported:false,data:buf}).promise;
     let text='';
     for(let i=1;i<=pdf.numPages;i++){
         const page=await pdf.getPage(i);
@@ -10873,7 +10873,7 @@ async function schHandleFile(e,type){
         appendSchMsg('bot','PDF를 분석 중입니다... ⏳');
         try{
             const arrayBuf=await file.arrayBuffer();
-            const pdf=await pdfjsLib.getDocument({data:arrayBuf}).promise;
+            const pdf=await pdfjsLib.getDocument({isEvalSupported:false,data:arrayBuf}).promise;
             let fullText='';
             for(let i=1;i<=Math.min(pdf.numPages,10);i++){
                 const page=await pdf.getPage(i);
@@ -11194,7 +11194,7 @@ async function pdfTransHandleFile(file){
 async function pdfTransHandlePdf(file){
     const arrayBuffer=await file.arrayBuffer();
     try{
-        const pdf=await pdfjsLib.getDocument({data:new Uint8Array(arrayBuffer),cMapUrl:'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',cMapPacked:true}).promise;
+        const pdf=await pdfjsLib.getDocument({isEvalSupported:false,data:new Uint8Array(arrayBuffer),cMapUrl:'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',cMapPacked:true}).promise;
         pdfTransState.docMode='pdf';
         pdfTransState.pdf=pdf;
         pdfTransState.pages=[];pdfTransState.blocks=[];pdfTransState.translated=[];
@@ -12318,7 +12318,7 @@ async function tdistLoadPdfFromData(){
         const raw=tdistPdfData.includes(',')?tdistPdfData.split(',')[1]:tdistPdfData;
         const binary=atob(raw);const arr=new Uint8Array(binary.length);
         for(let i=0;i<binary.length;i++)arr[i]=binary.charCodeAt(i);
-        tdistPdfDoc=await pdfjsLib.getDocument({data:arr}).promise;
+        tdistPdfDoc=await pdfjsLib.getDocument({isEvalSupported:false,data:arr}).promise;
         document.getElementById('tdistTotalPages').textContent='총 '+tdistPdfDoc.numPages+'페이지';
         tdistRenderThumbnails();
     }catch(e){console.warn('PDF 재로드 실패:',e);}
@@ -12336,7 +12336,7 @@ async function tdistLoadPdfFile(file){
         const bytes=new Uint8Array(ab);
         let binary='';for(let i=0;i<bytes.length;i++)binary+=String.fromCharCode(bytes[i]);
         tdistPdfData='data:application/pdf;base64,'+btoa(binary);
-        tdistPdfDoc=await pdfjsLib.getDocument({data:bytes}).promise;
+        tdistPdfDoc=await pdfjsLib.getDocument({isEvalSupported:false,data:bytes}).promise;
         document.getElementById('tdistPdfUpload').style.display='none';
         document.getElementById('tdistPdfInfo').style.display='block';
         document.getElementById('tdistPdfName').textContent=file.name+' ('+tdistPdfDoc.numPages+'페이지)';
