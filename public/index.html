@@ -7170,11 +7170,11 @@ async function initTabsConfig(){
         tabsConfig=DEFAULT_TABS.map(t=>({...t}));
     }
     // 폐기된 탭 정리 (구버전 잔재)
+    // 바뀐 것만 항목별로 저장한다(예전엔 열 때마다 탭 목록 전체를 다시 써서 남이 고친 탭을 덮었다 — 2026-12-17 점검)
     const obsoleteIds=['translator','qrcode'];
-    let needsSave=false;
-    const beforeLen=tabsConfig.length;
+    const removedTabs=tabsConfig.filter(t=>obsoleteIds.includes(t.id)).map(t=>t.id);
+    const addedTabs=[],filledTabs=[];
     tabsConfig=tabsConfig.filter(t=>!obsoleteIds.includes(t.id));
-    if(tabsConfig.length<beforeLen) needsSave=true;
     // defaults에서 부서탭 데이터 병합
     try{
         const resp=await fetch('/defaults/tabs.json',{headers:{'X-Auth-Token':authToken||''}}) /* 실명이 든 기본값이라 로그인 뒤에만(감사 R1 #3) */;
@@ -7185,12 +7185,10 @@ async function initTabsConfig(){
                     const existing=tabsConfig.find(t=>t.id===dt.id);
                     if(!existing&&dt.type==='custom'){
                         // 새 부서탭 추가
-                        tabsConfig.push({...dt,order:tabsConfig.length});
-                        needsSave=true;
+                        const t={...dt,order:tabsConfig.length};tabsConfig.push(t);addedTabs.push(t);
                     } else if(existing&&dt.sections&&(!existing.sections||!existing.sections.length)){
                         // 기존 탭에 섹션 데이터 없으면 defaults에서 복사
-                        existing.sections=dt.sections;
-                        needsSave=true;
+                        existing.sections=dt.sections;filledTabs.push(existing);
                     }
                 });
             }
@@ -7199,20 +7197,24 @@ async function initTabsConfig(){
     // 빌트인 탭이 빠져있으면 추가
     DEFAULT_TABS.forEach(dt=>{
         if(!tabsConfig.find(t=>t.id===dt.id)){
-            tabsConfig.push({...dt,order:tabsConfig.length});
-            needsSave=true;
+            const t={...dt,order:tabsConfig.length};tabsConfig.push(t);addedTabs.push(t);
         }
     });
-    // order 정렬 보정
+    // order 정렬 보정(화면용 — 서버에는 새로 넣는 탭의 order 만 보낸다)
     tabsConfig.sort((a,b)=>a.order-b.order);
     tabsConfig.forEach((t,i)=>t.order=i);
     const _bk=k=>(Array.isArray(window._backupOnlyKeys)&&window._backupOnlyKeys.includes(k))||(Array.isArray(window._serverFailKeys)&&window._serverFailKeys.includes(k));
-    if(needsSave&&!_bk('tabsConfig')) await api('POST','/api/tabs',tabsConfig);
+    if(!_bk('tabsConfig')){
+        for(const id of removedTabs) await removeItem('tabs',id);
+        for(const t of addedTabs) await api('PATCH','/api/items/tabs/'+_enc(t.id)+'?mode=create',t); // 이미 있으면 서버가 그대로 둔다
+        for(const t of filledTabs) await patchItem('tabs',t.id,{sections:t.sections},true);
+    }
     // 교무실 홈 섹션 정리 (부서별 섹션 제거)
     const deptSectionIds=['sec-sports','sec-it','sec-academic'];
     const oldLen=sections.length;
+    const goneSecIds=sections.filter(s=>deptSectionIds.includes(s.id)).map(s=>s.id);
     sections=sections.filter(s=>!deptSectionIds.includes(s.id));
-    if(sections.length<oldLen&&!_bk('sections')) await api('POST','/api/sections',sections);
+    if(sections.length<oldLen&&!_bk('sections')) for(const id of goneSecIds) await removeItem('sections',id);
 }
 
 function renderTabs(){

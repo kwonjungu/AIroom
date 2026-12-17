@@ -1133,6 +1133,8 @@ app.patch('/api/items/:collection/:id', requireAuth, rateLimit('items-patch', 12
             // ?mode=update: 고치기 전용 — 그사이 다른 사람이 지운 항목이면 되살리지 않고 409(2026-12-17 아스트라 감사 E-1).
             // mode 가 없으면 예전처럼 없으면 추가(upsert) — 옛 화면·루트 SPA 호환.
             if (idx === -1 && req.query.mode === 'update') throw docError(409, '다른 사람이 이미 지운 항목입니다. 새로고침해 주세요.');
+            // ?mode=create: 없을 때만 넣는다 — 이미 있으면 아무것도 바꾸지 않는다(첫 접속 기본값 채우기가 남의 설정을 덮지 않게)
+            if (idx !== -1 && req.query.mode === 'create') return;
             if (idx === -1 && !safeItemId(id)) throw docError(400, '항목 id 형식이 올바르지 않습니다.');
             let incoming = { ...(req.body || {}), id };
             if (DOC_SECRET_FILES[file]) incoming = await mergeDocSecrets(file, incoming, idx === -1 ? null : arr[idx], req.session.role === 'admin');
