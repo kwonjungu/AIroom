@@ -89,6 +89,16 @@ AI 실험실 → 가정통신문 번역기(PDF·HWPX·HWP). multicultural-board 
 - **엑셀** (`ttOpenExport`): 전체 현황 / 항목별 등록부(이름·이수 여부·구분·이수번호·이수일) / 전체+항목마다 시트 중 선택. 항목 제목 클릭 창에서도 그 항목만 받기 가능. exceljs(cdnjs) 동적 로드, 틀 고정. 실패 시 CSV.
 - 코드: 두 SPA의 `// ===== 연수 챙김이 (tt*) =====` 블록, CSS `tt-` 접두사, 모달 `ttUploadModal/ttColumnsModal/ttRosterModal/ttInfoModal`.
 
+## 화면 디자인 — 교무수첩(A안) 스위치 (2026-12-17)
+- 디자인은 `public/design/` 한 곳에 있고 모든 규칙이 `html[data-design="a"]` 아래에만 걸린다. 두 SPA 의 화면 코드는 그대로 쓰고 겉모습만 입힌다.
+- 켜고 끄기: 관리자 로그인 → 관리 모드 → 서버현황 → 화면 디자인. 서버 값은 `settings.json` 의 `design`(old/a, 기본 old), 읽기 `GET /api/design`, 바꾸기 `POST /api/admin/design`. 문제가 생기면 푸시하지 말고 여기서 예전 화면으로 되돌린다.
+- 미리보기: `/copy?design=a` (`/copy/?design=a` 는 주소가 바뀌며 값이 사라진다).
+- 로더 원본은 `public/design/loader.inline.js`. 고치면 `public/index.html` 과 `index.html` 에 같은 내용으로 넣어야 한다(시험이 비교한다). 디자인 파일을 4초 안에 못 받으면 예전 화면으로 보인다.
+- 사용자가 쓴 글과 이모지는 지우거나 바꾸지 않는다. 컬러 이모지는 자체 글꼴(`assets/line-emoji.woff2`)로 선 그림처럼 보이게만 한다.
+- 새 탭을 만들면 `public/design/icons.js` 에 아이콘을 더한다. 없으면 저장된 아이콘이 그대로 나온다.
+- 검사: 커밋한 뒤 `npm run gate`(기존 시험, 화면·저장·장애 시험, 저장 요청 비교). Python 과 playwright 가 필요하고 결과는 저장소 밖 `~/work/AIroom-gate/` 에 남는다.
+- 운영 푸시: 감사 2회 통과 → `node scripts/approve.js <감사1> <감사2>` → `git -c core.hooksPath=scripts/hooks push origin HEAD:main HEAD:claude/school-admin-portal-APgza`.
+
 ## 순찰일지 탭 (patrol, 2026-07)
 
 방학 중 교내 순찰 대장(구글시트 「순 찰 일지」 대체). DEFAULT_TABS order 15, 빌트인.

@@ -190,6 +190,7 @@ class SmokeEnv:
             self.shared_ctx = self.browser.new_context(
                 viewport={"width": 1440, "height": 900}
             )
+            self.shared_ctx.set_default_timeout(12000)
             self.install_routes(self.shared_ctx)
         return self.shared_ctx
 
@@ -197,6 +198,7 @@ class SmokeEnv:
         self, *, force_root_design_api: bool = False
     ) -> BrowserContext:
         ctx = self.browser.new_context(viewport={"width": 1440, "height": 900})
+        ctx.set_default_timeout(12000)
         self.install_routes(ctx, force_root_design_api=force_root_design_api)
         return ctx
 
@@ -205,7 +207,8 @@ class SmokeEnv:
         page_errors: list[str] = []
 
         def on_console(msg):
-            if msg.type == "error":
+            # 시험 서버에는 날씨 키가 없어 503 이 난다(디자인과 무관, 기준 화면도 같음)
+            if msg.type == "error" and "/weather" not in str((msg.location or {}).get("url")):
                 console_errors.append(msg.text)
 
         def on_pageerror(err):
@@ -304,8 +307,22 @@ def ensure_mobile_menu(page: Page, want_open: bool) -> None:
         )
 
 
+EXTRACT_TAB_ID_JS = """w => {
+    if (w.dataset && w.dataset.tab) return w.dataset.tab;
+    const btn = w.querySelector('.main-tab');
+    const oc1 = (btn && btn.getAttribute('onclick')) || '';
+    const m1 = oc1.match(/switchPage\\('([^']+)'/);
+    if (m1) return m1[1];
+    const mv = w.querySelector('.tab-move-btn');
+    const oc2 = (mv && mv.getAttribute('onclick')) || '';
+    const m2 = oc2.match(/moveTab\\('([^']+)'/);
+    if (m2) return m2[1];
+    return '';
+}"""
+
+
 def click_tab(page: Page, tab_id: str) -> None:
-    sel = f'#mainTabs .main-tab-wrap[data-tab="{tab_id}"] .main-tab'
+    sel = f"#mainTabs .main-tab[onclick*=\"switchPage('{tab_id}'\"]"
     loc = page.locator(sel).first
     if not loc.is_visible():
         ensure_mobile_menu(page, True)
@@ -401,7 +418,7 @@ def test_boot(env: SmokeEnv) -> dict:
             raise AssertionError(f"예전 화면에 data-design 속성이 켜짐: {state['dataDesign']}")
         if c_err or p_err:
             raise AssertionError(
-                f"콘솔 오류 {len(c_err)}건, 미처리 예외 {len(p_err)}건"
+                f"콘솔 오류 {len(c_err)}건, 미처리 예외 {len(p_err)}건: {(c_err + p_err)[:6]}"
             )
         return {
             "reason": f"첫 화면 정상 로드 (탭 {state['tabCount']}개, 로그인 창 숨김, 오류 0)",
@@ -416,22 +433,23 @@ def test_tabs(env: SmokeEnv) -> dict:
     page, c_err, p_err = env.open_copy_page()
     try:
         tabs_meta = page.evaluate(
-            """() => {
+            f"""() => {{
+                const getTabId = {EXTRACT_TAB_ID_JS};
                 const cfgMap = Object.fromEntries((typeof tabsConfig !== 'undefined' ? tabsConfig : []).map(t => [t.id, t]));
-                return [...document.querySelectorAll('#mainTabs .main-tab-wrap')].map(w => {
-                    const id = w.dataset.tab;
+                return [...document.querySelectorAll('#mainTabs .main-tab-wrap')].map(w => {{
+                    const id = getTabId(w);
                     const el = w.querySelector('.main-tab');
-                    const cfg = cfgMap[id] || {};
-                    return {
+                    const cfg = cfgMap[id] || {{}};
+                    return {{
                         id,
                         tag: el ? el.tagName.toLowerCase() : '',
                         hrefAttr: el ? (el.getAttribute('href') || '') : '',
                         cfgType: cfg.type || '',
                         cfgHref: cfg.href || '',
                         hasPageEl: !!document.getElementById('page-' + id),
-                    };
-                });
-            }"""
+                    }};
+                }});
+            }}"""
         )
         if not tabs_meta:
             raise AssertionError("#mainTabs 안에 탭이 없음")
@@ -515,31 +533,31 @@ def test_admin(env: SmokeEnv) -> dict:
 
         # 1) 탭 순서 이동 후 원복
         before_order = page.evaluate(
-            "() => [...document.querySelectorAll('#mainTabs .main-tab-wrap')].map(w => w.dataset.tab)"
+            f"() => [...document.querySelectorAll('#mainTabs .main-tab-wrap')].map({EXTRACT_TAB_ID_JS})"
         )
         if len(before_order) < 2:
             raise AssertionError("순서 이동할 탭이 2개 미만")
         first_id, second_id = before_order[0], before_order[1]
         page.locator(
-            f'#mainTabs .main-tab-wrap[data-tab="{first_id}"] .tab-move-btn[onclick*=",1)"]'
+            f"#mainTabs .tab-move-btn[onclick*=\"moveTab('{first_id}',1)\"]"
         ).click()
         page.wait_for_function(
-            """([a, b]) => {
-                const cur = [...document.querySelectorAll('#mainTabs .main-tab-wrap')].map(w => w.dataset.tab);
+            f"""([a, b]) => {{
+                const cur = [...document.querySelectorAll('#mainTabs .main-tab-wrap')].map({EXTRACT_TAB_ID_JS});
                 return cur[0] === b && cur[1] === a;
-            }""",
+            }}""",
             arg=[first_id, second_id],
             timeout=5000,
         )
         # 원복
         page.locator(
-            f'#mainTabs .main-tab-wrap[data-tab="{first_id}"] .tab-move-btn[onclick*=",-1)"]'
+            f"#mainTabs .tab-move-btn[onclick*=\"moveTab('{first_id}',-1)\"]"
         ).click()
         page.wait_for_function(
-            """([a, b]) => {
-                const cur = [...document.querySelectorAll('#mainTabs .main-tab-wrap')].map(w => w.dataset.tab);
+            f"""([a, b]) => {{
+                const cur = [...document.querySelectorAll('#mainTabs .main-tab-wrap')].map({EXTRACT_TAB_ID_JS});
                 return cur[0] === a && cur[1] === b;
-            }""",
+            }}""",
             arg=[first_id, second_id],
             timeout=5000,
         )
@@ -557,10 +575,11 @@ def test_admin(env: SmokeEnv) -> dict:
             timeout=5000,
         )
         new_tab_id = page.evaluate(
-            """title => {
+            f"""title => {{
+                const getTabId = {EXTRACT_TAB_ID_JS};
                 const w = [...document.querySelectorAll('#mainTabs .main-tab-wrap')].find(el => el.innerText.includes(title));
-                return w ? w.dataset.tab : '';
-            }""",
+                return w ? getTabId(w) : '';
+            }}""",
             tmp_title,
         )
         if not new_tab_id:
@@ -569,7 +588,7 @@ def test_admin(env: SmokeEnv) -> dict:
             raise AssertionError(f"추가한 커스텀 탭 페이지(#page-{new_tab_id})가 활성화되지 않음")
 
         del_btn = page.locator(
-            f'#mainTabs .main-tab-wrap[data-tab="{new_tab_id}"] .tab-delete-btn'
+            f"#mainTabs .tab-delete-btn[onclick*=\"confirmDeleteTab('{new_tab_id}')\"]"
         )
         del_btn.scroll_into_view_if_needed()
         del_btn.click()
@@ -577,7 +596,7 @@ def test_admin(env: SmokeEnv) -> dict:
         page.locator("#confirmDeleteBtn").click()
         page.wait_for_function(
             """tid => !document.getElementById('confirmModal').classList.contains('active')
-                      && !document.querySelector(`#mainTabs .main-tab-wrap[data-tab="${tid}"]`)""",
+                      && !document.querySelector(`#mainTabs .tab-delete-btn[onclick*="confirmDeleteTab('${tid}')"]`)""",
             arg=new_tab_id,
             timeout=5000,
         )
@@ -823,6 +842,8 @@ def test_login(env: SmokeEnv) -> dict:
                 body=b'{"error":"session expired"}',
             )
 
+        page.wait_for_function("getComputedStyle(document.getElementById('authOverlay')).display === 'none'", timeout=5000)
+        set_admin_mode(page, True)  # 서버현황 단추는 관리 모드에서만 보인다
         page.route("**/api/health*", force_401)
         srv_btn = page.locator(".btn-server-status").first
         if not srv_btn.is_visible():
@@ -908,6 +929,7 @@ def test_user_text(env: SmokeEnv) -> dict:
         # 2) 소식 추가
         click_tab(page, "news")
         wait_tab_rendered(page, "news")
+        set_admin_mode(page, True)  # 새 소식 작성 단추는 관리 모드에서만 보인다
         page.locator(".news-add-btn").click()
         page.locator("#newsModal.active").wait_for(state="visible", timeout=5000)
         page.locator("#newsTitle").fill(long_title)
@@ -973,7 +995,6 @@ def test_user_text(env: SmokeEnv) -> dict:
             raise AssertionError(f"확인대장에서 이모지/긴 제목 표시 실패: {cl_check}")
 
         # 4) 링크 추가
-        set_admin_mode(page, False)
         click_tab(page, "links")
         wait_tab_rendered(page, "links")
         add_card = page.locator("#linksGrid .add-card")
@@ -1022,13 +1043,14 @@ def test_layout(env: SmokeEnv) -> dict:
     font_labels = ["normal", "12x", "14x", "16x"]
     try:
         tab_ids = page.evaluate(
-            """() => {
+            f"""() => {{
+                const getTabId = {EXTRACT_TAB_ID_JS};
                 const cfgMap = Object.fromEntries((typeof tabsConfig !== 'undefined' ? tabsConfig : []).map(t => [t.id, t]));
                 return [...document.querySelectorAll('#mainTabs .main-tab-wrap')]
-                    .map(w => ({ id: w.dataset.tab, el: w.querySelector('.main-tab'), cfg: cfgMap[w.dataset.tab] || {} }))
-                    .filter(x => x.el && x.el.tagName.toLowerCase() !== 'a' && x.cfg.type !== 'link' && !!document.getElementById('page-' + x.id))
+                    .map(w => {{ const id = getTabId(w); return {{ id, el: w.querySelector('.main-tab'), cfg: cfgMap[id] || {{}} }}; }})
+                    .filter(x => x.id && x.el && x.el.tagName.toLowerCase() !== 'a' && x.cfg.type !== 'link' && !!document.getElementById('page-' + x.id))
                     .map(x => x.id);
-            }"""
+            }}"""
         )
         records = []
         overflows = []
@@ -1153,13 +1175,14 @@ def test_requests(env: SmokeEnv) -> dict:
         env.wait_copy_ready(page)
 
         tab_ids = page.evaluate(
-            """() => {
+            f"""() => {{
+                const getTabId = {EXTRACT_TAB_ID_JS};
                 const cfgMap = Object.fromEntries((typeof tabsConfig !== 'undefined' ? tabsConfig : []).map(t => [t.id, t]));
                 return [...document.querySelectorAll('#mainTabs .main-tab-wrap')]
-                    .map(w => ({ id: w.dataset.tab, el: w.querySelector('.main-tab'), cfg: cfgMap[w.dataset.tab] || {} }))
-                    .filter(x => x.el && x.el.tagName.toLowerCase() !== 'a' && x.cfg.type !== 'link' && !!document.getElementById('page-' + x.id))
+                    .map(w => {{ const id = getTabId(w); return {{ id, el: w.querySelector('.main-tab'), cfg: cfgMap[id] || {{}} }}; }})
+                    .filter(x => x.id && x.el && x.el.tagName.toLowerCase() !== 'a' && x.cfg.type !== 'link' && !!document.getElementById('page-' + x.id))
                     .map(x => x.id);
-            }"""
+            }}"""
         )
         for tid in tab_ids:
             click_tab(page, tid)
@@ -1288,7 +1311,8 @@ def run_suite(args) -> int:
                     }
                 results.append(entry)
                 print(
-                    f"[{entry['status'].upper():5s}] {name:14s} ({entry['duration_sec']:5.2f}s) - {entry['reason']}"
+                    f"[{entry['status'].upper():5s}] {name:14s} ({entry['duration_sec']:5.2f}s) - {entry['reason']}",
+                    flush=True,
                 )
         finally:
             if env.shared_ctx is not None:

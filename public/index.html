@@ -2835,6 +2835,7 @@ async function handleLogin(){
         authToken=data.token;authRole=data.role;
         localStorage.setItem('airoom_auth_token',authToken);
         localStorage.setItem('airoom_auth_role',authRole);
+        btn.disabled=false;btn.textContent='입장하기';input.value=''; // 세션이 끝나 로그인 창이 다시 떴을 때 바로 쓸 수 있게
         document.getElementById('authOverlay').classList.add('hidden');
         setTimeout(()=>document.getElementById('authOverlay').style.display='none',500);
         init();

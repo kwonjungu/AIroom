@@ -3,7 +3,7 @@
   font-family: 'Baekam Line Emoji';
   src: url('assets/line-emoji.woff2') format('woff2');
   font-display: swap;
-  unicode-range: U+200D, U+203C, U+2049, U+20E3, U+2139-21AA, U+231A-23FF, U+25AA-25AB, U+25FB-25FE, U+2600-27BF, U+2934-2935, U+2B05-2B55, U+3030, U+303D, U+3297, U+3299, U+FE0F, U+1F000-1FAFF, U+E0020-E007F;
+  unicode-range: U+200D, U+203C, U+2049, U+20E3, U+2139, U+231A-23FF, U+25AA-25AB, U+25FB-25FE, U+2600-27BF, U+2934-2935, U+2B05-2B55, U+3030, U+303D, U+3297, U+3299, U+FE0F, U+1F000-1FAFF, U+E0020-E007F;
 }
 /* 백암이 교무수첩 디자인(A안) — html[data-design="a"] 전용 통합 스타일시트 */
 html[data-design="a"] {
@@ -1320,5 +1320,28 @@ html[data-design="a"] #tpBottom .tp-ic svg {
   html[data-design="a"] .tp-topbar,
   html[data-design="a"] #tpBottom {
     display: none !important;
+  }
+}
+
+/* ── 운영 화면에 남은 어두운 면·큰 여백 정리 ── */
+@media screen {
+  /* AI 실험실 상태 배너: 검은 면 대신 다른 구역과 같은 종이 면 */
+  html[data-design="a"] #aiKeySetup {
+    background: var(--surface-soft) !important;
+    border-top: 2px solid var(--ink);
+    padding: 20px 24px !important;
+  }
+  html[data-design="a"] #aiKeySetup div {
+    color: var(--ink) !important;
+  }
+  html[data-design="a"] #aiKeySetup div > div > div:first-child {
+    font-family: var(--serif);
+    font-size: 20px !important;
+  }
+  html[data-design="a"] #aiKeySetup div > div > div + div {
+    color: var(--muted) !important;
+    font-size: 14px !important;
+    font-weight: 400 !important;
+    margin-top: 4px !important;
   }
 }

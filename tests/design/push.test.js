@@ -12,3 +12,14 @@ test('긴급 예외는 사유와 같은 SHA 가 있어야 한다', () => {
     assert.equal(check(to(A, 'main'), { sha: A, emergency: true, reason: '로그인 불능' }, null).length, 0);
     assert.ok(check(to(A, 'main'), { sha: A, emergency: true }, null).length); assert.ok(check(to(B, 'main'), { sha: A, emergency: true, reason: 'x' }, null).length);
 });
+
+test('허가서: 같은 커밋을 통과시킨 서로 다른 감사 두 개와 gate 통과가 모두 있어야 한다', () => {
+    const { judge } = require('../../scripts/approve.js'), sha = 'a'.repeat(40), ok = n => `# 감사 ${n}\n커밋: ${sha}\n판정: 통과\n`, gate = { sha, ok: true };
+    assert.deepEqual(judge([ok(1), ok(2)], sha, gate), []);
+    assert.equal(judge([ok(1), ok(1)], sha, gate).length, 1);
+    assert.equal(judge([ok(1)], sha, gate).length, 1);
+    assert.equal(judge([ok(1), ok(2).replace('통과', '보류')], sha, gate).length, 1);
+    assert.equal(judge([ok(1), ok(2) + '판정: 보류\n'], sha, gate).length, 1);
+    assert.equal(judge([ok(1), ok(2).replace(sha, 'b'.repeat(40))], sha, gate).length, 1);
+    assert.equal(judge([ok(1), ok(2)], sha, { sha, ok: false }).length, 1);
+});
