@@ -3309,10 +3309,7 @@ async function submitScheduleAdd(){
     } else if(schAddPendingFile&&!firebaseStorage){
         showToast('Firebase 미연결 — 파일 업로드 불가','error');
     }
-    if(await addScheduleItem(dateStr,joinDept(dept,text),manager,'',opts)===false){
-        if(opts.filePath)deleteFromFirebase(opts.filePath,{silent:true}); // 다시 저장하면 새로 올린다
-        return;
-    }
+    if(await addScheduleItem(dateStr,joinDept(dept,text),manager,'',opts)===false)return; // 올린 파일은 지우지 않는다(응답만 끊겼을 수 있음), 다시 저장하면 새로 올린다
     schAddPendingFile=null;
     closeModal('scheduleAddModal');
 }
@@ -3378,20 +3375,20 @@ async function submitScheduleEdit(){
     item.link=document.getElementById('scheduleEditLink').value.trim()||'';
     item.gotoTab=document.getElementById('scheduleEditGoto').value||'';
     // 파일 처리 — 옛 파일은 서버 저장이 성공한 뒤에만 지운다(실패해 되돌릴 때 지워진 파일을 가리키지 않게)
-    const oldPath=snapshot.filePath||'';let newPath='';
+    const oldPath=snapshot.filePath||'';
     if(schEditPendingFile==='__remove__'){
         item.fileUrl='';item.fileName='';item.filePath='';
     } else if(schEditPendingFile&&firebaseStorage){
         const storagePath=storagePathFor('schedules/'+id+'/'+Date.now()+'_'+schEditPendingFile.name);
         const url=await uploadToFirebase(schEditPendingFile,storagePath);
-        item.fileUrl=url;item.fileName=schEditPendingFile.name;item.filePath=storagePath;newPath=storagePath;
+        item.fileUrl=url;item.fileName=schEditPendingFile.name;item.filePath=storagePath;
     } else if(schEditPendingFile&&!firebaseStorage){
         showToast('Firebase 미연결 — 파일 업로드 불가','error');
     }
     // emoji 는 지운 값(null)으로 보내야 서버 merge 뒤에도 남지 않는다
     const sent={...item};
     if(saveFailed(await patchItem('schedules',id,{...sent,emoji:null},true))){
-        if(newPath)deleteFromFirebase(newPath,{silent:true});
+        // 새로 올린 파일은 지우지 않는다: 응답만 끊긴 경우 서버는 이미 이 파일을 가리킬 수 있다(남는 파일 하나가 첨부 유실보다 낫다)
         // 그사이 다른 저장이 이 항목을 또 바꾸지 않았을 때만 되돌린다
         if(Object.keys(sent).every(k=>item[k]===sent[k])){for(const k of Object.keys(item))delete item[k];Object.assign(item,snapshot);}
         renderSchedule();
