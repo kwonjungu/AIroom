@@ -2702,6 +2702,19 @@ async function patchItem(coll,id,item,update){return await api('PATCH','/api/ite
 // 서버 저장이 실패했는지(실패면 화면을 되돌린다 — 2026-12-17 아스트라 감사 E-2)
 function saveFailed(r){return r===_API_FAIL||r==null;}
 async function removeItem(coll,id){return await api('DELETE','/api/items/'+coll+'/'+_enc(id));}
+// 순서·통째 치환·섹션/탭 속 항목 단위 저장(루트 SPA 와 같은 헬퍼, 서버 라우트는 이미 있음)
+async function reorderItems(coll,ids){return await api('POST','/api/items/'+coll+'/reorder',{ids});}
+async function replaceItems(coll,arr){return await api('POST','/api/items/'+coll+'/replace',arr);}
+async function patchSectionItem(secId,itemId,item){return await api('PATCH','/api/sections/'+_enc(secId)+'/items/'+_enc(itemId),item);}
+async function removeSectionItem(secId,itemId){return await api('DELETE','/api/sections/'+_enc(secId)+'/items/'+_enc(itemId));}
+async function patchTabSection(tabId,secId,sec){return await api('PATCH','/api/tabs/'+_enc(tabId)+'/sections/'+_enc(secId),sec);}
+async function removeTabSection(tabId,secId){return await api('DELETE','/api/tabs/'+_enc(tabId)+'/sections/'+_enc(secId));}
+async function reorderTabSections(tabId,ids){return await api('POST','/api/tabs/'+_enc(tabId)+'/sections/reorder',{ids});}
+async function patchTabSectionItem(tabId,secId,itemId,item){return await api('PATCH','/api/tabs/'+_enc(tabId)+'/sections/'+_enc(secId)+'/items/'+_enc(itemId),item);}
+async function removeTabSectionItem(tabId,secId,itemId){return await api('DELETE','/api/tabs/'+_enc(tabId)+'/sections/'+_enc(secId)+'/items/'+_enc(itemId));}
+async function moveSectionAcrossTabs(fromTabId,toTabId,secId){return await api('POST','/api/sections/move',{fromTabId,toTabId,secId});}
+// 실패한 삭제를 되돌릴 때 원래 자리에 다시 끼운다(그사이 같은 id 가 다시 생겼으면 그대로 둠)
+function _restoreAt(arr,idx,item){if(!item||arr.some(x=>x&&x.id===item.id))return;arr.splice(Math.min(Math.max(idx,0),arr.length),0,item);}
 async function api(m,u,b,_retry=0){
     try{
         const o={method:m,headers:{'Content-Type':'application/json'}};
@@ -5286,6 +5299,9 @@ async function saveItem(){
         sec=sections.find(s=>s.id===secId);
     }
     if(!sec){showToast('섹션을 찾을 수 없습니다','error');return;}
+    // 이번에 새로 올린 파일(저장 실패 시 지운다)
+    const newPath=(pendingFile&&!pendingFile.removed&&data.filePath)||'';
+    let savedItem,prev=null;
     if(itemId){
         const idx=sec.items.findIndex(i=>i.id===itemId);
         if(idx!==-1){
@@ -5295,22 +5311,35 @@ async function saveItem(){
                 data.fileData=existing.fileData;data.fileType=existing.fileType;
                 data.fileUrl=existing.fileUrl;data.filePath=existing.filePath;
             }
+            prev=existing;
             sec.items[idx]={...existing,...data};
+            savedItem=sec.items[idx];
         }
     } else {
         if(!data.id)data.id='item_'+Date.now();
         sec.items.push(data);
+        savedItem=data;
     }
-    let result;
-    if(isCustom){
-        result=await api('POST','/api/tabs',tabsConfig);saveToLocal();renderCustomPages();
-    } else {
-        result=await api('POST','/api/sections',sections);renderSections();
+    // 섹션 전체(또는 탭 전체)를 다시 쓰지 않고 이 항목 하나만 저장
+    const tabId=isCustom?rawSecId.split(':')[1]:null;
+    const r=savedItem?(isCustom?await patchTabSectionItem(tabId,sec.id,savedItem.id,savedItem):await patchSectionItem(sec.id,savedItem.id,savedItem)):null;
+    const render=()=>{if(isCustom){saveToLocal();renderCustomPages();}else renderSections();};
+    if(saveFailed(r)){
+        if(newPath&&newPath!==(prev&&prev.filePath))deleteFromFirebase(newPath,{silent:true});
+        if(savedItem){
+            // 그사이 다시 불러와 섹션이 바뀌었을 수 있으니 지금 섹션을 다시 찾고, 그 자리에 이 저장의 객체가 그대로 있을 때만 되돌린다
+            const curSec=isCustom?((tabsConfig.find(t=>t.id===tabId)||{}).sections||[]).find(s=>s.id===secId):sections.find(s=>s.id===secId);
+            const list=curSec&&Array.isArray(curSec.items)?curSec.items:null;
+            const i=list?list.indexOf(savedItem):-1;
+            if(i!==-1){if(prev)list[i]=prev;else list.splice(i,1);}
+        }
+        render();
+        showToast('항목을 저장하지 못했어요. 쓴 내용은 창에 그대로 있어요.','error');return;
     }
+    render();
     pendingFile=null;
     closeModal('itemModal');
-    if(result)showToast('저장 완료','success');
-    else showToast('저장 중 오류가 발생했습니다','error');
+    showToast('저장 완료','success');
 }
 
 function confirmDeleteItem(secId,itemId){
@@ -5319,9 +5348,14 @@ function confirmDeleteItem(secId,itemId){
     if(!it)return;
     document.getElementById('confirmMessage').textContent=`"${it.text}" 항목을 삭제하시겠습니까?`;
     _pendingConfirmAction=async()=>{
-        if(it.filePath)await deleteFromFirebase(it.filePath);
+        const at=sec.items.indexOf(it);
         sec.items=sec.items.filter(i=>i.id!==itemId);
-        await api('POST','/api/sections',sections);
+        if(saveFailed(await removeSectionItem(secId,itemId))){
+            const cur=sections.find(s=>s.id===secId);if(cur&&Array.isArray(cur.items))_restoreAt(cur.items,at,it);
+            renderSections();closeModal('confirmModal');showToast('항목을 지우지 못했어요. 다시 시도해 주세요.','error');return;
+        }
+        // 첨부 파일은 서버에서 지운 뒤에 지운다(실패해 되돌린 항목이 지워진 파일을 가리키지 않게)
+        if(it.filePath)await deleteFromFirebase(it.filePath);
         renderSections();closeModal('confirmModal');showToast('삭제 완료','success');
     };
     openModal('confirmModal');
@@ -5384,8 +5418,12 @@ function confirmDeleteSection(id){
     const sec=sections.find(s=>s.id===id); if(!sec)return;
     document.getElementById('confirmMessage').textContent=`"${sec.title}" 섹션 전체를 삭제하시겠습니까?`;
     _pendingConfirmAction=async()=>{
+        const at=sections.indexOf(sec);
         sections=sections.filter(s=>s.id!==id);
-        await api('POST','/api/sections',sections);
+        if(saveFailed(await removeItem('sections',id))){
+            _restoreAt(sections,at,sec);renderSections();closeModal('confirmModal');showToast('섹션을 지우지 못했어요. 다시 시도해 주세요.','error');return;
+        }
+        saveToLocal();
         renderSections();closeModal('confirmModal');showToast('삭제 완료','success');
     };
     openModal('confirmModal');
@@ -5462,14 +5500,28 @@ async function saveLink(){
     const eid=document.getElementById('editingLinkId').value;
     if(!nm||!url){showToast('이름과 URL 필수','error');return;}
     if(!url.startsWith('http://')&&!url.startsWith('https://')){showToast('URL은 http(s)://로 시작','error');return;}
-    if(eid){const i=links.findIndex(l=>l.id===eid);if(i!==-1)links[i]={...links[i],name:nm,url,description:desc,category:cat,icon:selectedIcon};}
-    else links.push({id:'l'+Date.now(),name:nm,url,description:desc,category:cat,icon:selectedIcon,favorite:false,createdAt:new Date().toISOString().split('T')[0]});
-    await api('POST','/api/links',links);renderLinks();updateStats();closeModal('linkModal');showToast('저장 완료','success');
+    let saved,prev=null;const data={name:nm,url,description:desc,category:cat,icon:selectedIcon};
+    if(eid){const i=links.findIndex(l=>l.id===eid);if(i!==-1){prev=links[i];links[i]={...links[i],...data};saved=links[i];}}
+    else{saved={id:'l'+Date.now(),...data,favorite:false,createdAt:new Date().toISOString().split('T')[0]};links.push(saved);}
+    if(saved&&saveFailed(await patchItem('links',saved.id,prev?data:saved,!!prev))){
+        // 이 저장이 바꾼 칸만, 그사이 다시 바뀌지 않았을 때만 되돌린다
+        if(prev){for(const k of Object.keys(data))if(saved[k]===data[k]){if(Object.prototype.hasOwnProperty.call(prev,k))saved[k]=prev[k];else delete saved[k];}}
+        else links=links.filter(l=>l!==saved);
+        renderLinks();updateStats();showToast('링크를 저장하지 못했어요. 쓴 내용은 창에 그대로 있어요.','error');return;
+    }
+    saveToLocal();
+    renderLinks();updateStats();closeModal('linkModal');showToast('저장 완료','success');
 }
 function confirmDeleteLink(id){
     const l=links.find(x=>x.id===id);if(!l)return;
     document.getElementById('confirmMessage').textContent=`"${l.name}" 삭제?`;
-    _pendingConfirmAction=async()=>{links=links.filter(x=>x.id!==id);await api('POST','/api/links',links);renderLinks();updateStats();closeModal('confirmModal');showToast('삭제 완료','success');};
+    _pendingConfirmAction=async()=>{
+        const at=links.findIndex(x=>x.id===id),gone=links[at];
+        links=links.filter(x=>x.id!==id);
+        if(saveFailed(await removeItem('links',id))){_restoreAt(links,at,gone);renderLinks();updateStats();closeModal('confirmModal');showToast('링크를 지우지 못했어요. 다시 시도해 주세요.','error');return;}
+        saveToLocal();
+        renderLinks();updateStats();closeModal('confirmModal');showToast('삭제 완료','success');
+    };
     openModal('confirmModal');
 }
 
@@ -5536,18 +5588,33 @@ function renderTrainingChecklist(){
 }
 async function updateTrainingField(tid,field,val){
     const t=trainings.find(x=>x.id===tid);if(!t)return;
+    const had=Object.prototype.hasOwnProperty.call(t,field),old=t[field];
     t[field]=val;
-    await api('POST','/api/trainings',trainings);saveToLocal();
+    if(saveFailed(await patchItem('trainings',tid,{[field]:val},true))){
+        if(t[field]===val){if(had)t[field]=old;else delete t[field];}renderTrainingChecklist();
+        showToast('수정을 저장하지 못했어요. 새로고침한 뒤 다시 해 주세요.','error');return;
+    }
+    saveToLocal();
 }
 async function updateTrainingDate(tid,isoVal){
     const t=trainings.find(x=>x.id===tid);if(!t)return;
+    const old={dateISO:t.dateISO,date:t.date},hadISO=Object.prototype.hasOwnProperty.call(t,'dateISO'),hadDate=Object.prototype.hasOwnProperty.call(t,'date');
     t.dateISO=isoVal;
     if(isoVal){
         const d=new Date(isoVal);
         const dayNames=['일','월','화','수','목','금','토'];
         t.date=`${d.getMonth()+1}.${d.getDate()}.(${dayNames[d.getDay()]})`;
     } else { t.date=''; }
-    await api('POST','/api/trainings',trainings);saveToLocal();
+    const sent={dateISO:t.dateISO,date:t.date};
+    if(saveFailed(await patchItem('trainings',tid,sent,true))){
+        if(t.dateISO===sent.dateISO&&t.date===sent.date){
+            if(hadISO)t.dateISO=old.dateISO;else delete t.dateISO;
+            if(hadDate)t.date=old.date;else delete t.date;
+        }
+        renderTrainingChecklist();
+        showToast('날짜를 저장하지 못했어요. 새로고침한 뒤 다시 해 주세요.','error');return;
+    }
+    saveToLocal();
 }
 function setTrainingFilter(f,btn){trainingFilter=f;document.querySelectorAll('.filter-chip').forEach(c=>c.classList.remove('active'));btn.classList.add('active');renderTrainingChecklist();}
 async function toggleTrainingComplete(tid){
@@ -6318,8 +6385,13 @@ async function addStaffMember(){
     const name=document.getElementById('newStaffName').value.trim();
     if(!name){showToast('성명을 입력하세요','error');return;}
     const newNo=staff.length?Math.max(...staff.map(s=>s.no||0))+1:1;
-    staff.push({id:'s'+Date.now(),no:newNo,position:pos||'교사',name});
-    await api('POST','/api/staff',staff);saveToLocal();
+    const newStaff={id:'s'+Date.now(),no:newNo,position:pos||'교사',name};
+    staff.push(newStaff);
+    if(saveFailed(await patchItem('staff',newStaff.id,newStaff))){
+        staff=staff.filter(s=>s!==newStaff);renderStaffList();renderRegisterTable();populateRegSelect();
+        showToast('교직원을 추가하지 못했어요. 다시 시도해 주세요.','error');return;
+    }
+    saveToLocal();
     document.getElementById('newStaffPosition').value='';
     document.getElementById('newStaffName').value='';
     renderStaffList();renderRegisterTable();populateRegSelect();
@@ -6327,31 +6399,60 @@ async function addStaffMember(){
 }
 async function updateStaffField(sid,field,val){
     const s=staff.find(x=>x.id===sid);if(!s)return;
+    const had=Object.prototype.hasOwnProperty.call(s,field),old=s[field];
     s[field]=val;
-    await api('POST','/api/staff',staff);saveToLocal();
+    if(saveFailed(await patchItem('staff',sid,{[field]:val},true))){
+        if(s[field]===val){if(had)s[field]=old;else delete s[field];}renderStaffList();renderRegisterTable();
+        showToast('수정을 저장하지 못했어요. 새로고침한 뒤 다시 해 주세요.','error');return;
+    }
+    saveToLocal();
+}
+// 번호(no)가 실제로 바뀐 사람만 그 칸 하나씩 저장한다. 실패한 사람은 번호를 되돌린다(그사이 또 바뀌지 않았을 때만).
+async function _patchStaffNos(changed){
+    const rs=await Promise.all(changed.map(c=>patchItem('staff',c.s.id,{no:c.s.no},true)));
+    let ok=true;
+    rs.forEach((r,i)=>{if(saveFailed(r)){ok=false;const c=changed[i];if(c.s.no===c.to)c.s.no=c.from;}});
+    return ok;
 }
 async function moveStaff(sid,dir){
     const idx=staff.findIndex(x=>x.id===sid);if(idx<0)return;
     const newIdx=idx+dir;if(newIdx<0||newIdx>=staff.length)return;
+    const before=staff.slice();
     [staff[idx],staff[newIdx]]=[staff[newIdx],staff[idx]];
-    staff.forEach((s,i)=>s.no=i+1);
-    await api('POST','/api/staff',staff);saveToLocal();
+    const changed=[];
+    staff.forEach((s,i)=>{if(s.no!==i+1){changed.push({s,from:s.no,to:i+1});s.no=i+1;}});
+    const [okNo,rOrd]=await Promise.all([_patchStaffNos(changed),reorderItems('staff',staff.map(s=>s.id))]);
+    if(saveFailed(rOrd)){
+        // 순서 저장 실패: 그사이 목록이 또 바뀌지 않았을 때만 원래 순서로
+        if(staff.length===before.length&&staff[idx]===before[newIdx]&&staff[newIdx]===before[idx]){[staff[idx],staff[newIdx]]=[staff[newIdx],staff[idx]];}
+    }
+    if(!okNo||saveFailed(rOrd)){
+        renderStaffList();renderRegisterTable();
+        showToast('순서를 저장하지 못했어요. 새로고침한 뒤 다시 해 주세요.','error');return;
+    }
+    saveToLocal();
     renderStaffList();renderRegisterTable();
 }
 async function deleteStaffMember(sid){
     const s=staff.find(x=>x.id===sid);if(!s)return;
     if(!confirm(`"${s.name}" (${s.position})을(를) 삭제하시겠습니까?\n해당 교직원의 모든 이수 기록도 함께 삭제됩니다.`))return;
+    const at=staff.indexOf(s);
     staff=staff.filter(x=>x.id!==sid);
-    staff.forEach((s,i)=>s.no=i+1);
-    // 이수 기록에서도 삭제
-    for(const tid of Object.keys(trainingRecords)){
-        if(trainingRecords[tid]&&trainingRecords[tid][sid]){
-            delete trainingRecords[tid][sid];
-        }
+    if(saveFailed(await removeItem('staff',sid))){
+        _restoreAt(staff,at,s);renderStaffList();renderRegisterTable();populateRegSelect();
+        showToast('교직원을 지우지 못했어요. 다시 시도해 주세요.','error');return;
     }
-    await Promise.all([api('POST','/api/staff',staff),api('POST','/api/training-records',trainingRecords)]);
+    // 번호 다시 매기기 — 바뀐 사람만 저장
+    const changed=[];
+    staff.forEach((x,i)=>{if(x.no!==i+1){changed.push({s:x,from:x.no,to:i+1});x.no=i+1;}});
+    const okNo=await _patchStaffNos(changed);
+    // 이수 기록에서도 삭제 — 기록 전체를 다시 쓰지 않고 그 사람 칸만 비운다(다른 사람이 그사이 올린 이수증을 덮지 않게)
+    const recTids=Object.keys(trainingRecords).filter(tid=>trainingRecords[tid]&&trainingRecords[tid][sid]);
+    const recRs=await Promise.all(recTids.map(tid=>api('PATCH','/api/training-records/'+_enc(tid)+'/'+_enc(sid),{})));
+    recTids.forEach((tid,i)=>{if(!saveFailed(recRs[i])&&trainingRecords[tid])delete trainingRecords[tid][sid];});
     saveToLocal();
     renderStaffList();renderRegisterTable();populateRegSelect();
+    if(!okNo||recRs.some(saveFailed)){showToast(`${s.name} 삭제는 됐지만 번호·이수 기록 일부를 정리하지 못했어요. 새로고침해 주세요.`,'error');return;}
     showToast(`${s.name} 삭제 완료`,'success');
 }
 
@@ -6956,14 +7057,23 @@ async function saveTraining(){
         link:document.getElementById('tLink').value.trim(),
         selfTraining:document.getElementById('tSelfTraining').checked
     };
+    let saved,prev=null;
     if(tid){
         const idx=trainings.findIndex(x=>x.id===tid);
-        if(idx!==-1)trainings[idx]={...trainings[idx],...data};
+        if(idx!==-1){prev=trainings[idx];trainings[idx]={...trainings[idx],...data};saved=trainings[idx];}
     } else {
         const maxNo=trainings.reduce((m,t)=>Math.max(m,t.no||0),0);
-        trainings.push({id:'t_'+Date.now(),no:maxNo+1,...data});
+        saved={id:'t_'+Date.now(),no:maxNo+1,...data};
+        trainings.push(saved);
     }
-    await api('POST','/api/trainings',trainings);
+    if(saved&&saveFailed(await patchItem('trainings',saved.id,prev?data:saved,!!prev))){
+        // 이 저장이 바꾼 칸만, 그사이 다시 바뀌지 않았을 때만 되돌린다
+        if(prev){for(const k of Object.keys(data))if(saved[k]===data[k]){if(Object.prototype.hasOwnProperty.call(prev,k))saved[k]=prev[k];else delete saved[k];}}
+        else{const i=trainings.indexOf(saved);if(i!==-1)trainings.splice(i,1);}
+        populateRegSelect();renderTrainingChecklist();
+        showToast('연수를 저장하지 못했어요. 쓴 내용은 창에 그대로 있어요.','error');return;
+    }
+    saveToLocal();
     populateRegSelect();renderTrainingChecklist();closeModal('trainingEditModal');
     showToast('저장 완료','success');
 }
@@ -6971,8 +7081,13 @@ function confirmDeleteTraining(tid){
     const t=trainings.find(x=>x.id===tid);if(!t)return;
     document.getElementById('confirmMessage').textContent=`"${t.name}" 연수를 삭제하시겠습니까?`;
     _pendingConfirmAction=async()=>{
+        const at=trainings.findIndex(x=>x.id===tid),gone=trainings[at];
         trainings=trainings.filter(x=>x.id!==tid);
-        await api('POST','/api/trainings',trainings);
+        if(saveFailed(await removeItem('trainings',tid))){
+            _restoreAt(trainings,at,gone);populateRegSelect();renderTrainingChecklist();closeModal('confirmModal');
+            showToast('연수를 지우지 못했어요. 다시 시도해 주세요.','error');return;
+        }
+        saveToLocal();
         populateRegSelect();renderTrainingChecklist();closeModal('confirmModal');closeModal('trainingEditModal');showToast('삭제 완료','success');
     };
     openModal('confirmModal');
@@ -6990,8 +7105,13 @@ async function saveTrainingLink(){
     const tid=document.getElementById('editingTrainingLinkId').value;
     const url=document.getElementById('trainingLinkUrl').value.trim();
     const t=trainings.find(x=>x.id===tid);if(!t)return;
+    const had=Object.prototype.hasOwnProperty.call(t,'link'),old=t.link;
     t.link=url;
-    await api('POST','/api/trainings',trainings);
+    if(saveFailed(await patchItem('trainings',tid,{link:url},true))){
+        if(t.link===url){if(had)t.link=old;else delete t.link;}renderTrainingChecklist();
+        showToast('링크를 저장하지 못했어요. 새로고침한 뒤 다시 해 주세요.','error');return;
+    }
+    saveToLocal();
     closeModal('trainingLinkModal');
     renderTrainingChecklist();
     showToast('저장 완료','success');
@@ -7316,8 +7436,13 @@ function confirmDeleteCustomSection(tabId,secId){
     const sec=(tab.sections||[]).find(s=>s.id===secId);if(!sec)return;
     document.getElementById('confirmMessage').textContent=`"${sec.title}" 섹션을 삭제하시겠습니까?`;
     _pendingConfirmAction=async()=>{
+        const at=tab.sections.indexOf(sec);
         tab.sections=tab.sections.filter(s=>s.id!==secId);
-        await api('POST','/api/tabs',tabsConfig);saveToLocal();renderCustomPages();
+        if(saveFailed(await removeTabSection(tabId,secId))){
+            const cur=tabsConfig.find(t=>t.id===tabId);if(cur&&Array.isArray(cur.sections))_restoreAt(cur.sections,at,sec);
+            saveToLocal();renderCustomPages();closeModal('confirmModal');showToast('섹션을 지우지 못했어요. 다시 시도해 주세요.','error');return;
+        }
+        saveToLocal();renderCustomPages();
         closeModal('confirmModal');showToast('삭제 완료','success');
     };
     openModal('confirmModal');
@@ -7438,9 +7563,16 @@ function confirmDeleteCustomItem(tabId,secId,itemId){
     const it=sec.items.find(i=>i.id===itemId);if(!it)return;
     document.getElementById('confirmMessage').textContent=`"${it.text}" 항목을 삭제하시겠습니까?`;
     _pendingConfirmAction=async()=>{
-        if(it.filePath)await deleteFromFirebase(it.filePath);
+        const at=sec.items.indexOf(it);
         sec.items=sec.items.filter(i=>i.id!==itemId);
-        await api('POST','/api/tabs',tabsConfig);saveToLocal();renderCustomPages();
+        if(saveFailed(await removeTabSectionItem(tabId,secId,itemId))){
+            const cur=((tabsConfig.find(t=>t.id===tabId)||{}).sections||[]).find(s=>s.id===secId);
+            if(cur&&Array.isArray(cur.items))_restoreAt(cur.items,at,it);
+            saveToLocal();renderCustomPages();closeModal('confirmModal');showToast('항목을 지우지 못했어요. 다시 시도해 주세요.','error');return;
+        }
+        // 첨부 파일은 서버에서 지운 뒤에 지운다
+        if(it.filePath)await deleteFromFirebase(it.filePath);
+        saveToLocal();renderCustomPages();
         closeModal('confirmModal');showToast('삭제 완료','success');
     };
     openModal('confirmModal');
