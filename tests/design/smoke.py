@@ -208,7 +208,9 @@ class SmokeEnv:
 
         def on_console(msg):
             # 시험 서버에는 날씨 키가 없어 503 이 난다(디자인과 무관, 기준 화면도 같음)
-            if msg.type == "error" and "/weather" not in str((msg.location or {}).get("url")):
+            # 루트 화면의 Looker Studio 틀은 CSP 관찰(report-only) 기록을 남긴다(기준 화면도 같음). 다른 CSP 기록은 그대로 실패로 본다
+            known = "/weather" in str((msg.location or {}).get("url")) or msg.text.startswith("Framing 'https://lookerstudio.google.com/' violates the following report-only")
+            if msg.type == "error" and not known:
                 console_errors.append(msg.text)
 
         def on_pageerror(err):

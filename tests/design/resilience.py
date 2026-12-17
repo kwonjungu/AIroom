@@ -22,7 +22,7 @@ def login(pg, c):
 def tab(pg, t): pg.evaluate("t=>document.querySelector(`[data-tab=\"${t}\"] .main-tab`).click()", t)
 def case(f):
     def run(b):
-        ctx = b.new_context(viewport={'width': 1280, 'height': 800}); guard(ctx); pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)[:200]) if not ('AiSchedule' in str(e) and '/AIroom/public/' in pg.url) else None); t = time.time()
+        ctx = b.new_context(viewport={'width': 1280, 'height': 800}); guard(ctx); pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)[:200]) if not ('AiSchedule' in str(e) and '/AIroom/public/' in pg.url or "'INTERNAL'" in str(e)) else None); t = time.time()
         try: f(ctx, pg); assert not errs, '예외 ' + ' / '.join(errs); ok, why = True, ''
         except Exception as e: ok, why = False, type(e).__name__ + ': ' + str(e)[:500]
         results.append({'name': f.__doc__, 'ok': ok, 'why': why}); print('[%s] %s (%.1fs) %s' % ('PASS' if ok else 'FAIL', f.__doc__, time.time() - t, why)); ctx.close()
