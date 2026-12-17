@@ -1,0 +1,79 @@
+/* 시안 A 교무수첩 — 명조 제목, 따뜻한 흰 바탕, 먹색 글자, 교표 보라 한 가지, 인주색은 '오늘·마감'에만.
+   대표 장치: 달력 오늘 날짜의 인주색 원(도장). 카드 테두리 대신 가는 선과 여백. */
+@import url('https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@700;800&display=swap');
+:root{
+  --side-w:248px; --radius:4px; --radius-sm:3px; --radius-input:3px;
+  --tp-accent:#3f0f7c;
+  --primary:#3f0f7c; --primary-dark:#2c0a58; --primary-light:#f1ecf6;
+  --link:#3f0f7c; --link-active:#2c0a58;
+  --bg:#fbfaf6; --card-bg:#fffefb; --ink:#211f1b; --text:#211f1b; --body-c:#3a3732;
+  --text-light:#5d594f; --muted:#5d594f; --muted-soft:#6a655b;
+  --border:#e4dece; --hairline:#e4dece; --hairline-strong:#cdc5b3;
+  --surface-soft:#f4f1e8; --surface-card:#faf8f2; --surface-strong:#ebe6d9;
+  --juhong:#b8322a;
+  --serif:'Nanum Myeongjo','Noto Serif KR','Batang',serif;
+}
+body,.header,.school-info{background:var(--bg)!important}
+body{color:var(--ink)}
+
+/* ── 왼쪽 메뉴: 종이 바탕, 선택은 보라 글자 + 왼쪽 굵은 선 ── */
+.tp-side{background:#f5f2ea!important;border-right:1px solid var(--border)!important}
+.tp-side .school-icon img{width:42px;height:42px;display:block}
+.tp-side .header-title h1,.header-title h1{font-family:var(--serif)!important;font-weight:800!important;letter-spacing:0!important;color:var(--ink)!important}
+.tp-side .header-title .header-subtitle{color:var(--muted)!important}
+.tp-side .tp-group{font-family:var(--serif);font-weight:700;font-size:12.5px;color:#6f695c;letter-spacing:.08em;margin:6px 10px 2px;padding:10px 0 5px!important;border-bottom:1px solid var(--border)}
+.tp-side .main-tab{color:#38352f!important;border-radius:0!important}
+.tp-side .main-tab .tp-ic{color:#7a7467!important}
+.tp-side .main-tab:hover{background:#ece7dc!important}
+.tp-side .main-tab.active{background:transparent!important;color:var(--primary)!important;font-weight:700!important;box-shadow:inset 3px 0 0 var(--primary)}
+.tp-side .main-tab.active .tp-ic{color:var(--primary)!important}
+.tp-side-foot{border-top-color:var(--border)!important}
+.font-size-btn{border-radius:3px!important;border-color:var(--hairline-strong)!important;background:#fffefb!important}
+.font-size-btn.active{background:var(--ink)!important;color:#fff!important}
+
+/* ── 머리 막대 ── */
+.header{border-bottom:1px solid var(--border)!important}
+.header-date{background:transparent!important;font-family:var(--serif);font-weight:700;font-size:15px!important;color:var(--ink)!important;padding:4px 0!important}
+.global-search-bar,.global-search-wrap input{background:#fffefb!important;border-color:var(--hairline-strong)!important;border-radius:3px!important}
+.btn-admin,.btn-server-status{border-radius:3px!important;background:#fffefb!important;border-color:var(--hairline-strong)!important}
+
+/* ── 제목: 명조 + 아래 가는 선 ── */
+.page h2,.page h3,.section-header h3,.cl-card-head h3,.cl-card-head .cl-title{font-family:var(--serif)!important;letter-spacing:0!important}
+.page>h2:first-child,.page .page-title{border-bottom:2px solid var(--ink);padding-bottom:8px}
+
+/* ── 구역: 카드 대신 위 굵은 선 + 가는 선 ── */
+.section-block{border:0!important;border-top:2px solid var(--ink)!important;background:transparent!important;border-radius:0!important;margin-bottom:28px!important}
+.section-header{background:transparent!important;border-left:0!important;padding:12px 4px!important;border-bottom:1px solid var(--border)}
+.section-item{border-bottom:1px dotted var(--border);border-radius:0!important}
+.section-item:hover{background:var(--surface-card)!important}
+.section-item-person{background:transparent!important;border:1px solid var(--border);border-radius:2px!important}
+
+/* ── 달력 ── */
+.schedule-table{border-collapse:collapse!important;border-top:2px solid var(--ink)!important;background:#fffefb}
+.schedule-table th{background:transparent!important;font-family:var(--serif);font-weight:700;color:var(--ink)!important;border-bottom:1px solid var(--ink)!important}
+.schedule-table td{border-color:var(--border)!important}
+.schedule-table td.other-month{background:var(--surface-soft)!important}
+.schedule-day-num{font-variant-numeric:tabular-nums}
+/* 대표 장치: 오늘 = 인주색 도장 */
+.schedule-table td.today{background:transparent!important;border-left:0!important}
+.schedule-table td.today .schedule-day-num{display:inline-grid;place-items:center;width:30px;height:30px;margin:-4px 0 0 -6px;border:2px solid var(--juhong);border-radius:50%;color:var(--juhong)!important;font-family:var(--serif);font-weight:800;transform:rotate(-8deg);box-shadow:inset 0 0 0 1px rgba(184,50,42,.18)}
+.today-btn,button.today{border-color:var(--juhong)!important;color:var(--juhong)!important;border-radius:3px!important;background:transparent!important}
+.schedule-view-tabs,.schedule-view-tab{border-radius:3px!important}
+.schedule-view-tab.active{background:var(--ink)!important;color:#fff!important}
+
+/* ── 확인대장: 면색 대신 선, 확인한 칸은 보라 체크 ── */
+.cl-card{border:0!important;border-top:2px solid var(--ink)!important;background:transparent!important;border-radius:0!important}
+.cl-card-head{background:transparent!important;border-bottom:1px solid var(--border)!important;padding:14px 4px!important}
+.cl-progress{background:transparent!important;border:1px solid var(--ink);border-radius:2px!important;font-variant-numeric:tabular-nums}
+.cl-meta{color:var(--muted)!important}
+.cl-entry{background:#fffefb!important;border:1px solid var(--border)!important;border-radius:2px!important;font-size:14px!important}
+.cl-entry.checked{background:var(--primary-light)!important;border-color:#cbbde0!important}
+.cl-entry.checked .cl-entry-name{color:var(--primary)}
+.cl-entry.tp-me{outline-color:var(--primary)!important}
+#page-checklist div[style*="fff"][style*="background"]{background:var(--surface-card)!important;border:1px solid var(--border)!important;border-radius:3px!important}
+
+/* ── 단추 ── */
+.btn-primary,button[class*="primary"]{background:var(--primary)!important;border-color:var(--primary)!important;border-radius:3px!important}
+
+/* ── 학교 정보 줄: 작게 ── */
+.school-info-inner{color:var(--muted)!important}

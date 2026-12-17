@@ -1,11 +1,12 @@
-// 백암이 디자인 시안(/testpage/1·2·3) 공통 코어.
+// 백암이 디자인 시안(/testpage/1~6) 공통 코어. 4=A 교무수첩, 5=B 교실 칠판, 6=C 공문서.
 // 화면 동작(운영 코드)은 그대로 두고, 요소를 옮겨 배치를 바꾸고 겉모습을 입힌다.
 //  - <html data-tp="1|2|3"> 로 시안을 고른다. 1·3 = 왼쪽 사이드바, 2 = 위쪽 메뉴 막대.
 //  - 탭은 묶음(일정·홈 / 부서 / 업무 도구 / 문서·AI / 다른 앱 / 내 탭)으로 나눠 보여 준다. 교사가 만든 탭은 '내 탭'.
 //  - 월중행사 인쇄는 화면과 같은 규칙(행사 1건 = 1행, 공휴일 줄, 수업일수 = 평일 - 평일 공휴일).
 (function(){
   var V = document.documentElement.getAttribute('data-tp') || '1';
-  var SIDE = V === '1' || V === '3';
+  var SIDE = V === '1' || V === '3' || V === '4' || V === '5';
+  var NEW = +V >= 4; // 시안 4·5·6: 그림 띠·급식 그림 없음, 로고는 교표(window.TP_LOGO 로 시안별 교체 가능)
   var IC = window.TP_ICONS || {};
   function svg(name){ var b = IC[name]; return b ? '<span class="tp-ic"><svg viewBox="0 0 24 24" aria-hidden="true">' + b + '</svg></span>' : ''; }
   var LOGO = '<svg viewBox="0 0 32 32" aria-label="백암이"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M8 14.5 16 8l8 6.5V24H8z" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><circle cx="16" cy="17.5" r="2.6" fill="#fff"/></svg>';
@@ -104,7 +105,7 @@
 
   // ── 머리·정보 줄 꾸미기 ──
   function decorateChrome(){
-    var si = document.querySelector('.school-icon'); if(si && !si.dataset.tp){ si.innerHTML = LOGO; si.dataset.tp = 1; }
+    var si = document.querySelector('.school-icon'); if(si && !si.dataset.tp){ si.innerHTML = window.TP_LOGO || (NEW ? '<img src="/testpage/assets/baekam-emblem.svg" alt="백암초 교표">' : LOGO); si.dataset.tp = 1; }
     document.querySelectorAll('.header-right .btn-admin, .header-right .btn-server-status').forEach(function(b){
       var t = b.textContent; strip(b, /로그아웃/.test(t) ? 'log-out' : /서버/.test(t) ? 'chart-column' : 'settings');
     });
@@ -121,12 +122,14 @@
     var ub = document.querySelector('.schedule-undo-btn'); if(ub) strip(ub, 'undo-2');
     var mt = document.querySelector('.meal-title'); if(mt) strip(mt, 'utensils');
     var mc = document.getElementById('mealCard');
-    if(mc && !mc.querySelector('.tp-meal-art')) mc.insertAdjacentHTML('afterbegin', '<img class="tp-meal-art" src="/testpage/assets/06-meal.webp" alt="">');
+    if(!NEW && mc && !mc.querySelector('.tp-meal-art')) mc.insertAdjacentHTML('afterbegin', '<img class="tp-meal-art" src="/testpage/assets/06-meal.webp" alt="">');
     var ab = document.querySelector('.auth-box');
-    if(ab && !ab.querySelector('.tp-auth-art')) ab.insertAdjacentHTML('afterbegin', '<div class="tp-auth-art" aria-hidden="true"></div>');
+    if(ab && !ab.querySelector('.tp-auth-art')) ab.insertAdjacentHTML('afterbegin', NEW
+      ? '<div class="tp-auth-art tp-auth-school"><img src="/testpage/assets/baekam-emblem.svg" alt=""><b>백암초등학교</b><span>교직원 업무 공간</span></div>'
+      : '<div class="tp-auth-art" aria-hidden="true"></div>');
     // 교무실 홈 위에 같은 톤 그림 띠
     var home = document.getElementById('page-home');
-    if(home && !home.querySelector('.tp-hero')) home.insertAdjacentHTML('afterbegin',
+    if(!NEW && home && !home.querySelector('.tp-hero')) home.insertAdjacentHTML('afterbegin',
       '<div class="tp-hero"><div><b>교무실 홈</b><span>부서 소식과 자주 쓰는 자료를 한곳에서 봅니다</span></div><img src="/testpage/assets/13-hub.webp" alt=""></div>');
   }
 
@@ -153,7 +156,7 @@
 
   function badge(){
     if(document.getElementById('tpBadge')) return;
-    var links = ['1','2','3'].map(function(k){ return '<a href="/testpage/' + k + '/"' + (k === V ? ' class="on"' : '') + '>시안 ' + k + '</a>'; }).join('');
+    var links = ['1','2','3','4','5','6'].map(function(k){ return '<a href="/testpage/' + k + '/"' + (k === V ? ' class="on"' : '') + '>' + (+k >= 4 ? '시안 ' + {4:'A',5:'B',6:'C'}[k] : '시안 ' + k) + '</a>'; }).join('');
     document.body.insertAdjacentHTML('beforeend', '<div id="tpBadge">' + svg('sparkles') + '<span>디자인 시안</span>' + links +
       '<a href="/testpage/">비교</a><button title="닫기" onclick="this.parentNode.remove()">✕</button></div>');
   }

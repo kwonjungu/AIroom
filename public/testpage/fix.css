@@ -1,0 +1,107 @@
+/* 시안 4·5·6 공통 수정(진단 P0~P2) — Claude 담당. 시안별 색·글꼴은 v4~v6.css 가 맡는다. */
+:root{--side-w:248px;--radius:8px} /* 기본값 — 시안 파일이 덮어쓴다 */
+
+/* 이모지 아이콘 숨김(fix.js 가 표시) */
+.tp-emo{display:none!important}
+/* 본인 이름 입력 상자(노란 면) → 중립 */
+[id$="IdentityBar"]{background:var(--surface-card,#fafafa)!important;border:1px solid var(--border,#e5e5ea)!important;border-radius:var(--radius,8px)!important}
+
+/* ── 확인대장: 이름 줄바꿈 금지(P1), 본인 칸 맨 앞(P1) ── */
+.cl-entry{min-width:0}
+.cl-entry-name{white-space:nowrap;min-width:3.6em;flex:1 0 auto!important}
+.cl-entry-pos{min-width:0!important;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cl-entry-time{white-space:nowrap;flex:0 0 auto}
+.cl-entry.tp-me{order:-1;outline:2px solid currentColor;outline-offset:-2px}
+.cl-entry.tp-me .cl-entry-name::after{content:' (나)';font-weight:500;font-size:.85em;opacity:.7}
+
+/* ── 달력: 빈 '+' 상자는 마우스를 올린 칸에만(P2) ── */
+@media(hover:hover){
+  .schedule-add-btn{opacity:0;transition:opacity .12s}
+  td:hover .schedule-add-btn,.schedule-add-btn:focus-visible{opacity:1}
+}
+/* 주말은 날짜 글자색만, 면색은 다른 달 칸만(P2) */
+.weekend:not(.other-month),.schedule-table td.holiday:not(.other-month){background:transparent!important}
+
+/* ── 학교 정보 띠: 날씨 한 줄, 연락처는 접기(P1) ── */
+.school-info{background:transparent!important}
+.school-info-inner{background:transparent!important;padding:6px 0!important;min-height:0!important;row-gap:4px!important;font-size:13px!important}
+body:not(.tp-info-open) .school-info-inner>span:nth-of-type(-n+3){display:none!important}
+.tp-info-toggle{border:0;background:none;padding:2px 4px;font:inherit;font-size:13px;color:inherit;opacity:.75;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.tp-info-toggle:hover{opacity:1}
+
+/* ── 왼쪽 메뉴 아래 설정칸을 두 줄로(P1, 시안 4·5) ── */
+@media(min-width:900px){
+  .tp-side-foot{gap:6px!important;padding:8px 12px 10px!important}
+  .tp-side-foot .font-size-selector>button:first-child{flex-basis:auto!important;margin-right:auto!important}
+  .tp-side-foot .header-right{grid-template-columns:repeat(auto-fit,minmax(0,1fr))!important}
+  .tp-side-foot .font-size-selector{flex-wrap:nowrap!important;gap:3px!important}
+  .tp-side-foot .font-size-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .tp-side-foot .font-size-btn{min-width:28px!important;height:28px!important}
+  .tp-side-foot .header-right .btn-admin:last-child{grid-column:auto!important}
+  .tp-side-foot .btn-admin,.tp-side-foot .btn-server-status{font-size:13px!important;padding:6px 4px!important}
+}
+
+/* ── 휴대폰(P0): 머리는 한 줄, 메뉴는 '전체' 시트, 아래 탭 4개 ── */
+#tpBottom{display:none}
+@media(max-width:899px){
+  body{padding-bottom:64px!important}
+  /* 왼쪽 메뉴형(4·5): 로고 줄만 남김 */
+  .tp-side{position:sticky;top:var(--tp-top,0px);z-index:300}
+  .tp-side .header-left{flex-direction:row!important;justify-content:flex-start!important;align-items:center!important;gap:8px!important;padding:8px 14px!important;text-align:left!important}
+  .tp-side .school-icon svg,.tp-side .school-icon img{width:28px!important;height:28px!important}
+  .tp-side .header-title h1{font-size:18px!important;margin:0!important}
+  .tp-side .header-subtitle,.header .header-subtitle{display:none!important}
+  body:not(.tp-menu-open) .tp-side .main-tabs-wrapper,
+  body:not(.tp-menu-open) .tp-side-foot{display:none!important}
+  /* 위쪽 막대형(6) */
+  html[data-tp="6"] body:not(.tp-menu-open) .main-tabs-wrapper,
+  html[data-tp="6"] body:not(.tp-menu-open) .header-right{display:none!important}
+  html[data-tp="6"] .header{position:sticky;top:var(--tp-top,0px);z-index:300}
+  /* 날짜 칩은 숨기고 검색은 한 줄 */
+  .tp-topbar #currentDate,.tp-datebox{display:none!important}
+  .header-inner{padding:8px 14px!important;gap:8px!important}
+  .global-search-wrap{margin:0!important;padding:0!important}
+  /* 메뉴 시트 */
+  body.tp-menu-open{overflow:hidden}
+  body.tp-menu-open .tp-side{position:fixed;inset:0 0 64px 0;overflow-y:auto;background:inherit}
+  body.tp-menu-open .tp-side .main-tabs-wrapper{display:block!important;overflow:visible!important}
+  body.tp-menu-open .tp-side .main-tabs{flex-direction:column!important;flex-wrap:nowrap!important}
+  body.tp-menu-open .tp-side .tp-group{display:block!important;padding:12px 4px 4px}
+  body.tp-menu-open .tp-side .main-tab{width:100%;justify-content:flex-start;padding:11px 10px!important}
+  html[data-tp="6"] body.tp-menu-open .main-tabs-wrapper{position:fixed;left:0;right:0;bottom:64px;top:var(--tp-head,56px);overflow-y:auto;z-index:290;background:#fff;display:block!important}
+  html[data-tp="6"] body.tp-menu-open .main-tabs{flex-direction:column!important;flex-wrap:nowrap!important}
+  html[data-tp="6"] body.tp-menu-open .header-right{display:flex!important;flex-wrap:wrap!important;gap:6px!important}
+  /* 아래 탭 */
+  #tpBottom{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;height:64px;z-index:400;background:#fff;border-top:1px solid rgba(0,0,0,.12)}
+  #tpBottom button{border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font:inherit;font-size:12px;color:#555;min-height:44px}
+  #tpBottom button .tp-ic svg{width:22px;height:22px}
+  #tpBottom button.on{color:var(--tp-accent,#3f0f7c);font-weight:700}
+  #tpBadge{bottom:72px!important}
+}
+@media print{#tpBottom{display:none!important}}
+
+/* 고유 아이콘은 세부가 많아 Lucide보다 가는 선으로 */
+.tp-ic svg{stroke-width:1.4!important}
+#tpBottom .tp-ic svg{stroke-width:1.5!important}
+
+/* 로그인 — 왼쪽은 학교 판(교표·학교명), 입력칸이 잘리지 않게 */
+.auth-box .tp-auth-school{background:var(--primary)!important;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:520px}
+.tp-auth-school img{width:132px;height:132px;padding:14px;background:#fff;border-radius:50%;margin-bottom:14px}
+.tp-auth-school b{font-size:24px;letter-spacing:.12em;font-family:var(--serif,inherit)}
+.tp-auth-school span{font-size:14px;opacity:.8;letter-spacing:.06em}
+.auth-box>*:not(.tp-auth-art){width:auto!important;min-width:0;box-sizing:border-box}
+.auth-box{grid-template-rows:1fr repeat(6,auto) 1fr;border:1px solid var(--border)!important}
+.auth-box .tp-auth-school{grid-row:1/-1!important;grid-column:1!important}
+.auth-box h2{grid-row:2;margin-top:0!important}.auth-box .auth-subtitle{grid-row:3}.auth-box .auth-input{grid-row:4}.auth-box .auth-btn{grid-row:5}.auth-box .auth-error{grid-row:6}.auth-box .auth-footer{grid-row:7}
+.auth-box .auth-subtitle{margin-bottom:24px!important}
+.auth-box .auth-footer{margin-top:28px!important}
+@media(max-width:720px){.auth-box{grid-template-rows:auto repeat(6,auto)}.auth-box .tp-auth-school{grid-row:1!important;min-height:220px;gap:6px}.auth-box h2{margin-top:28px!important}.auth-box .auth-footer{margin-bottom:28px!important}.tp-auth-school img{width:84px;height:84px;padding:8px;margin-bottom:6px}.tp-auth-school b{font-size:19px}}
+.auth-box{border-radius:calc(var(--radius) * 2)!important}
+
+/* 로그인 판 — 학교 전경 사진 위에 교표·학교명 */
+.auth-box .tp-auth-school{background:linear-gradient(to top,color-mix(in srgb,var(--primary) 92%,#000) 0%,color-mix(in srgb,var(--primary) 55%,transparent) 34%,transparent 62%),url('/testpage/assets/baekam-campus.webp') 50% 40%/cover!important;justify-content:flex-end!important;align-items:flex-start!important;padding:0 36px 36px;flex-direction:row!important;flex-wrap:wrap;gap:4px 14px!important;align-content:flex-end}
+.tp-auth-school img{width:56px!important;height:56px!important;padding:5px!important;margin:0!important;flex:none}
+.tp-auth-school b{align-self:center;font-size:22px!important;text-shadow:0 1px 6px rgba(0,0,0,.35)}
+.tp-auth-school span{flex-basis:100%;opacity:.9!important}
+@media(max-width:720px){.auth-box .tp-auth-school{padding:0 20px 18px}.tp-auth-school img{width:44px!important;height:44px!important}}
+.auth-box .tp-auth-school{justify-content:flex-start!important}
