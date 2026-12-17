@@ -1141,6 +1141,17 @@ app.patch('/api/items/:collection/:id', requireAuth, rateLimit('items-patch', 12
             if (idx === -1 && req.query.mode === 'update') throw docError(409, '다른 사람이 이미 지운 항목입니다. 새로고침해 주세요.');
             // ?mode=create: 없을 때만 넣는다 — 이미 있으면 아무것도 바꾸지 않는다(첫 접속 기본값 채우기가 남의 설정을 덮지 않게)
             if (idx !== -1 && req.query.mode === 'create') return;
+            // ?mode=fill: 있는 항목의 비어 있는 필드(없음·null·''·빈 배열)만 채운다 — 그사이 남이 넣은 값은 그대로(아스트라 감사 7)
+            if (req.query.mode === 'fill') {
+                if (idx === -1) throw docError(409, '다른 사람이 이미 지운 항목입니다. 새로고침해 주세요.');
+                const cur = arr[idx], isEmpty = v => v == null || v === '' || (Array.isArray(v) && v.length === 0);
+                const add = {};
+                for (const [k, v] of Object.entries(req.body || {})) if (k !== 'id' && isEmpty(cur[k])) add[k] = v;
+                if (!Object.keys(add).length) return;
+                arr[idx] = { ...cur, ...add };
+                await writeData(file, arr);
+                return;
+            }
             if (idx === -1 && !safeItemId(id)) throw docError(400, '항목 id 형식이 올바르지 않습니다.');
             let incoming = { ...(req.body || {}), id };
             if (DOC_SECRET_FILES[file]) incoming = await mergeDocSecrets(file, incoming, idx === -1 ? null : arr[idx], req.session.role === 'admin');
@@ -1217,14 +1228,15 @@ app.delete('/api/items/:collection/:id', requireAuth, rateLimit('items-delete', 
         });
         // 교직원 삭제 + ?renumber=1: 그 사람의 이수 기록을 서버 기준으로 모두 지운다(화면에 없던 기록까지)
         if (collection === 'staff' && req.query.renumber === '1') {
-            await withRedisLock('data:training-records', async () => {
+            // 명단 삭제는 이미 끝났다 — 기록 정리가 실패해도 성공으로 답한다(남은 기록은 명단에 없는 사람이라 화면에 안 쓰인다)
+            try { await withRedisLock('data:training-records', async () => {
                 const records = (await readData('training-records.json')) || {};
                 let changed = false;
                 for (const tid of Object.keys(records)) {
                     if (records[tid] && typeof records[tid] === 'object' && Object.prototype.hasOwnProperty.call(records[tid], id)) { delete records[tid][id]; changed = true; }
                 }
                 if (changed) await writeData('training-records.json', records);
-            });
+            }); } catch (e) { console.warn('[staff delete] 이수 기록 정리 실패:', e.message); return res.json({ success: true, recordsCleanup: false }); }
         }
         res.json({ success: true });
     } catch (e) {
@@ -1581,6 +1593,9 @@ app.patch('/api/training-records/:trainingId/:staffId', requireAuth, async (req,
     try {
         const { trainingId, staffId } = req.params;
         await withRedisLock('data:training-records', async () => {
+            // 명단(staff·확인대장 추가 인원)에 없는 사람이면 거절 — 지운 교직원 기록이 뒤늦은 저장으로 되살아나지 않게(아스트라 감사 7)
+            const roster = [...((await readData('staff.json')) || []), ...((await readData('checklist-extra-staff.json')) || [])];
+            if (!roster.some(x => x && String(x.id) === String(staffId))) throw Object.assign(new Error('명단에 없는 교직원입니다. 새로고침해 주세요.'), { status: 409 });
             const records = (await readData('training-records.json')) || {};
             if (!records[trainingId]) records[trainingId] = {};
             records[trainingId][staffId] = req.body;

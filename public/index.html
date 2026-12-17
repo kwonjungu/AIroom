@@ -7161,7 +7161,8 @@ function endSessionOnScreen(){authToken=null;authRole=null;clearLocalSession();t
 
 // ===== TAB MANAGEMENT =====
 async function initTabsConfig(){
-    if(!tabsConfig||!tabsConfig.length){
+    const wasEmpty=!tabsConfig||!tabsConfig.length;
+    if(wasEmpty){
         tabsConfig=DEFAULT_TABS.map(t=>({...t}));
     }
     // 폐기된 탭 정리 (구버전 잔재)
@@ -7199,10 +7200,14 @@ async function initTabsConfig(){
     tabsConfig.sort((a,b)=>a.order-b.order);
     tabsConfig.forEach((t,i)=>t.order=i);
     const _bk=k=>(Array.isArray(window._backupOnlyKeys)&&window._backupOnlyKeys.includes(k))||(Array.isArray(window._serverFailKeys)&&window._serverFailKeys.includes(k));
+    if(wasEmpty){ // 서버 목록이 비어 있었다면 기본 탭 전부가 새로 넣을 탭(감사 7 — 빈 목록에 update 만 보내면 다 409)
+        for(const t of tabsConfig) if(!addedTabs.includes(t)) addedTabs.push(t);
+        filledTabs.length=0;
+    }
     if(!_bk('tabsConfig')){
         for(const id of removedTabs) await removeItem('tabs',id);
         for(const t of addedTabs) await api('PATCH','/api/items/tabs/'+_enc(t.id)+'?mode=create',t); // 이미 있으면 서버가 그대로 둔다
-        for(const t of filledTabs) await patchItem('tabs',t.id,{sections:t.sections},true);
+        for(const t of filledTabs) await api('PATCH','/api/items/tabs/'+_enc(t.id)+'?mode=fill',{sections:t.sections}); // 서버에서도 아직 비어 있을 때만
     }
     // 교무실 홈 섹션 정리 (부서별 섹션 제거)
     const deptSectionIds=['sec-sports','sec-it','sec-academic'];
