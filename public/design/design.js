@@ -49,7 +49,7 @@
     foot.append(e.fs, e.right); side.append(e.left, e.tabs, foot);
     var copyBar = $('#copyBar'); if(copyBar) copyBar.after(side); else document.body.prepend(side);
     var bar = document.createElement('div'); bar.className = 'tp-topbar'; bar.appendChild(e.date);
-    var bg = $('.header-bg-btn'); if(bg) bar.appendChild(bg);
+    document.querySelectorAll('.header-bg-btn').forEach(function(b){ bar.appendChild(b); });
     e.inner.append(bar, e.search); e.header.after(e.info);
   }
 

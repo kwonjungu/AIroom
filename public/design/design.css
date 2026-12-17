@@ -1354,3 +1354,8 @@ html[data-design="a"] .cal-picker-overlay {
 html[data-design="a"] .toast-container {
   z-index: 600;
 }
+
+/* 배경 지우기 단추는 배경 사진이 있을 때만 */
+html[data-design="a"] body.admin-mode .header:not(.has-bg-image) .header-bg-del {
+  display: none !important;
+}

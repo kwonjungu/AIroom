@@ -132,8 +132,29 @@ def half(ctx, pg):
     js = (ROOT / 'public/design/design.js').read_text(encoding='utf-8') + "\n;(function(){var s=airDesign.start;airDesign.start=function(b){s(b);throw new Error('시험용 오류');};})();"
     ctx.route('**/design/design.js', lambda r: r.fulfill(body=js, content_type='text/javascript; charset=utf-8')); pg.goto(A.base + '/copy?design=a', wait_until='commit'); pg.wait_for_timeout(5000)
     assert visible(pg) and design(pg) == 'old' and not pg.query_selector('.tp-side') and not pg.query_selector('#tpBottom'); pg.wait_for_selector('#mainTabs .main-tab-wrap', state='visible'); tab(pg, 'home')
+@case
+def banner_delete(ctx, pg):
+    "배경 지우기: 관리 모드에서 배경이 있을 때만 단추가 보이고, 지우면 다른 설정은 남고 사본을 가진 브라우저에서도 사라진다(public·root, old·a)"
+    pg.on('dialog', lambda d: d.accept()); IMG = '/design/assets/baekam-campus.webp'
+    call = lambda q, m, u, b=None: q.evaluate("([m,u,b])=>fetch(u,{method:m,headers:{'Content-Type':'application/json','X-Auth-Token':localStorage.getItem('airoom_auth_token')},body:b?JSON.stringify(b):undefined}).then(r=>r.json())", [m, u, b])
+    has = lambda q: q.evaluate("document.querySelector('.header').classList.contains('has-bg-image')")
+    def enter(q): q.wait_for_selector('#mainTabs .main-tab-wrap', state='attached'); q.wait_for_timeout(1500)
+    opened(pg, A.base + '/'); login(pg, ADMIN)
+    for root in (False, True):
+        if root: ctx.route(A.base + '/', lambda r: r.fulfill(body=(ROOT / 'index.html').read_text(encoding='utf-8'), content_type='text/html; charset=utf-8'))
+        for d in ('old', 'a'):
+            call(pg, 'POST', '/api/admin/design', {'design': d}); call(pg, 'POST', '/api/settings', {'banner': {'url': IMG, 'path': ''}, 'keep': [1]})
+            opened(pg, A.base + '/'); enter(pg); assert design(pg) == d and has(pg) and not pg.is_visible('.header-bg-del')
+            pg.click('#btnAdmin'); assert pg.is_visible('.header-bg-del'); x, y = (pg.locator(s).first.bounding_box() for s in ('.header-bg-btn', '.header-bg-del')); assert x['x'] >= y['x'] + y['width'] or y['x'] >= x['x'] + x['width'], '단추가 겹침'
+            # 읽기에 실패하면 배경도 설정도 그대로
+            pg.route('**/api/settings', lambda r: r.fulfill(status=400, json={})); pg.click('.header-bg-del'); pg.wait_for_timeout(800); pg.unroute('**/api/settings'); assert has(pg) and call(pg, 'GET', '/api/settings')['banner']['url'] == IMG
+            pg.click('.header-bg-del'); pg.wait_for_function("!document.querySelector('.header').classList.contains('has-bg-image')"); assert not pg.is_visible('.header-bg-del') and pg.is_visible('.header-bg-btn')
+            s = call(pg, 'GET', '/api/settings'); assert not s['banner'].get('url') and s['keep'] == [1], s
+            pg.evaluate("u=>localStorage.setItem('bannerData',JSON.stringify({url:u,path:''}))", IMG); opened(pg, A.base + '/'); enter(pg); assert not has(pg) and pg.evaluate("localStorage.getItem('bannerData')") is None, '사본이 남음'
+            pg.evaluate("u=>localStorage.setItem('bannerData',JSON.stringify({url:u,path:''}))", IMG); pg.route('**/api/settings', lambda r: r.fulfill(status=400, json={})); opened(pg, A.base + '/'); enter(pg); assert has(pg), '읽기 실패인데 사본을 지움'; pg.unroute('**/api/settings')
+    call(pg, 'POST', '/api/admin/design', {'design': 'old'}); call(pg, 'POST', '/api/settings', {'banner': {}})
 P = re.compile
-CASES = [switch, rescue, half, mobile_modals, relogin, pages, printing, banner, mobile, broken(P(r'.*/api/(copy/)?design$'), '500'), broken(P(r'.*/api/(copy/)?design$'), 'hang'), broken(P(r'.*/design/design\.css'), 'abort'), broken(P(r'.*/design/design\.js'), 'abort'), broken(P(r'.*/design/icons\.js'), 'abort'), broken(P(r'.*/design/design\.js'), 'hang')]
+CASES = [banner_delete, switch, rescue, half, mobile_modals, relogin, pages, printing, banner, mobile, broken(P(r'.*/api/(copy/)?design$'), '500'), broken(P(r'.*/api/(copy/)?design$'), 'hang'), broken(P(r'.*/design/design\.css'), 'abort'), broken(P(r'.*/design/design\.js'), 'abort'), broken(P(r'.*/design/icons\.js'), 'abort'), broken(P(r'.*/design/design\.js'), 'hang')]
 with sync_playwright() as p:
     b = p.chromium.launch(); [c(b) for c in (CASES if not A.only else [globals()[n] for n in A.only.split(',')])]; b.close()
 if A.out: Path(A.out).write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding='utf-8')

@@ -164,6 +164,8 @@
         .header-bg-btn{position:absolute;bottom:8px;right:24px;padding:5px 12px;border-radius:0;border:1px solid rgba(255,255,255,0.4);background:rgba(0,0,0,0.3);color:white;cursor:pointer;font-size:11px;font-weight:600;display:none;align-items:center;gap:4px;transition:all .15s;z-index:2;}
         .header-bg-btn:hover{background:rgba(0,0,0,0.5);}
         .admin-mode .header-bg-btn{display:inline-flex;}
+        .header-bg-del{right:128px;}
+        .admin-mode .header:not(.has-bg-image) .header-bg-del{display:none;}
         .header-bg-btn input[type="file"]{position:absolute;inset:0;opacity:0;cursor:pointer;}
 
         /* Font size selector */
@@ -683,6 +685,7 @@
             .header-date{font-size:11px;padding:4px 10px;}
             .btn-admin{padding:6px 12px;font-size:11px;}
             .header-bg-btn{right:12px;bottom:6px;font-size:10px;padding:4px 8px;}
+            .header-bg-del{right:102px;}
             .page{padding:12px 10px 40px;}
             .school-info{padding:8px 10px;}
             .school-info-inner{flex-direction:column;align-items:flex-start;padding:10px 14px;font-size:12px;}
@@ -1180,6 +1183,7 @@
             </div>
         </div>
         <label class="header-bg-btn" title="헤더 배경 이미지 변경">📷 배경 변경<input type="file" accept="image/*" onchange="handleBannerUpload(event)"></label>
+        <button type="button" class="header-bg-btn header-bg-del" onclick="removeBanner()">🗑️ 배경 지우기</button>
     </header>
 
     <div class="school-info">
@@ -2531,6 +2535,9 @@ function loadBanner(){
             bannerData=s.banner;
             localStorage.setItem('bannerData',JSON.stringify(bannerData));
             applyBanner();
+        }else if(!saveFailed(s)&&typeof s==='object'&&bannerData){
+            // 서버에서 배경을 지웠으면 이 브라우저에 남은 사본도 지운다(읽기에 실패했을 때는 그대로 둔다)
+            bannerData=null;localStorage.removeItem('bannerData');applyBanner();
         }
     }).catch(()=>{});
 }
@@ -2576,20 +2583,21 @@ async function handleBannerUpload(e){
 }
 async function removeBanner(){
     if(!bannerData||!bannerData.url)return;
-    if(!confirm('배너 이미지를 삭제하시겠습니까?'))return;
-    if(bannerData.path)await deleteFromFirebase(bannerData.path);
-    bannerData=null;
-    localStorage.removeItem('bannerData');
-    await saveBannerSettings();
+    if(!confirm('배경 사진을 지울까요? 모든 선생님 화면에서 사라집니다.'))return;
+    const old=bannerData;bannerData=null;
+    if(!(await saveBannerSettings())){bannerData=old;showToast('배경을 지우지 못했어요. 다시 시도해 주세요.','error');return;}
     applyBanner();
-    showToast('배너 삭제 완료','success');
+    if(old.path)await deleteFromFirebase(old.path,{silent:true}); // 서버에서 지운 뒤에 사진 파일을 지운다
+    showToast('배경을 지웠어요','success');
 }
 async function saveBannerSettings(){
-    const settings=(await api('GET','/api/settings'))||{};
+    const settings=await api('GET','/api/settings');
+    if(saveFailed(settings)||typeof settings!=='object')return false; // 못 읽은 채 저장하면 다른 설정이 사라진다
     settings.banner=bannerData||{};
-    await api('POST','/api/settings',settings);
+    if(saveFailed(await api('POST','/api/settings',settings)))return false;
     if(bannerData)localStorage.setItem('bannerData',JSON.stringify(bannerData));
     else localStorage.removeItem('bannerData');
+    return true;
 }
 
 // localStorage 백업 (Vercel 콜드스타트 시 데이터 보존)
