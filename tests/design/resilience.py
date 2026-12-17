@@ -1,11 +1,11 @@
 """디자인 스위치 장애·전환·Pages 경로·인쇄 시험.  python tests/design/resilience.py --base http://127.0.0.1:포트
-실서버에는 접속하지 않는다(a-iroom.vercel.app 요청은 로컬 서버로 돌린다). 서버는 scripts/test-server.js 로 띄운 임시 서버여야 한다."""
+실서버에는 접속하지 않는다(a-iroom.vercel.app 요청은 로컬 서버로 돌린다). 서버는 scripts/temp-server.js 로 띄운 임시 서버여야 한다."""
 import argparse, json, mimetypes, re, sys, time, urllib.request
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[2]
 sys.stdout.reconfigure(encoding='utf-8')
-ap = argparse.ArgumentParser(); ap.add_argument('--base', required=True); ap.add_argument('--out'); A = ap.parse_args()
+ap = argparse.ArgumentParser(); ap.add_argument('--base', required=True); ap.add_argument('--out'); ap.add_argument('--only'); A = ap.parse_args()
 src = (ROOT / 'server.js').read_text(encoding='utf-8')
 code = lambda n: re.search(r"const " + n + r"\s*=\s*(?:process\.env\.\w+\s*\|\|\s*)?'([^']+)'", src).group(1)
 USER, ADMIN = code('DEFAULT_ACCESS_CODE'), code('DEFAULT_ADMIN_CODE')
@@ -104,9 +104,37 @@ def mobile(ctx, pg):
     pg.click('#tpBottom [data-go=__menu]'); assert pg.is_visible('#mainTabs'); pg.keyboard.press('Escape'); assert not pg.is_visible('#mainTabs')
     pg.click('#tpBottom [data-go=__menu]'); pg.click('[data-tab=training] .main-tab'); assert not pg.is_visible('#mainTabs') and pg.evaluate("activeTabId") == 'training'
     pg.click('#tpBottom [data-go=__menu]'); pg.click('#btnAdmin'); assert pg.locator('.tab-move-btn').first.is_visible()
+# 창 한가운데를 실제로 누를 수 있는지(다른 것에 가려지지 않았는지)
+TOP = "(()=>{const m=[...document.querySelectorAll('.modal-overlay.active .modal,.modal-overlay.active>div')][0];if(!m)return '창 없음';const r=m.getBoundingClientRect();for(const [x,y] of [[.5,.1],[.5,.5],[.5,.95]]){const e=document.elementFromPoint(r.left+r.width*x,Math.min(r.top+r.height*y,innerHeight-4));if(!e||!e.closest('.modal-overlay,.toast-container'))return '가려짐: '+(e&&(e.className||e.id||e.tagName));}return ''})()"
+@case
+def mobile_modals(ctx, pg):
+    "휴대폰: 전체 메뉴를 연 채 서버현황·탭 추가·탭 삭제를 눌러도 창이 맨 위에 뜬다(public, root)"
+    pg.set_viewport_size({'width': 390, 'height': 844})
+    for root in (False, True):
+        if root: ctx.route(re.compile(re.escape(A.base) + r'/copy(\?.*)?$'), lambda r: r.fulfill(body=(ROOT / 'index.html').read_text(encoding='utf-8'), content_type='text/html; charset=utf-8'))
+        opened(pg, A.base + '/copy?design=a'); pg.wait_for_selector('#mainTabs .main-tab-wrap', state='attached'); pg.wait_for_timeout(1500); pg.click('#tpBottom [data-go=__menu]'); pg.click('#btnAdmin')
+        for sel in ('.btn-server-status', "[onclick^='openAddTab']", "[onclick*='confirmDeleteTab']"):
+            if not pg.evaluate("document.body.classList.contains('tp-menu-open')"): pg.click('#tpBottom [data-go=__menu]')
+            b = pg.locator(sel).first; b.scroll_into_view_if_needed(); b.click(); pg.wait_for_selector('.modal-overlay.active', timeout=8000); pg.wait_for_timeout(400); why = pg.evaluate(TOP); assert not why, f"{'root' if root else 'public'} {sel} {why}"
+            pg.locator('.modal-overlay.active .btn-close').last.click(); pg.wait_for_function("!document.querySelector('.modal-overlay.active')")
+@case
+def rescue(ctx, pg):
+    "서버 값이 a 인데 디자인 파일이 끊겨도 관리자가 서버현황에서 예전 화면으로 되돌린다"
+    pg.on('dialog', lambda d: d.accept()); get = lambda: pg.evaluate("fetch('/api/design').then(r=>r.json()).then(d=>d.design)")
+    opened(pg, A.base + '/'); login(pg, ADMIN); pg.evaluate("fetch('/api/admin/design',{method:'POST',headers:{'Content-Type':'application/json','X-Auth-Token':localStorage.getItem('airoom_auth_token')},body:JSON.stringify({design:'a'})}).then(r=>r.json())"); assert get() == 'a'
+    ctx.route('**/design/design.css', lambda r: r.abort()); opened(pg, A.base + '/'); assert design(pg) == 'old'; pg.wait_for_selector('#authOverlay', state='attached'); pg.wait_for_function("getComputedStyle(document.getElementById('authOverlay')).display==='none'")
+    pg.evaluate("showServerStatus()"); pg.wait_for_selector('text=예전 화면으로 되돌리기')
+    with pg.expect_navigation(): pg.click('text=예전 화면으로 되돌리기')
+    pg.wait_for_function("!document.documentElement.classList.contains('dz-wait')"); assert get() == 'old'
+@case
+def half(ctx, pg):
+    "화면을 옮긴 뒤 오류가 나면 반쯤 바뀐 채 남지 않고 예전 화면으로 다시 열린다"
+    js = (ROOT / 'public/design/design.js').read_text(encoding='utf-8') + "\n;(function(){var s=airDesign.start;airDesign.start=function(b){s(b);throw new Error('시험용 오류');};})();"
+    ctx.route('**/design/design.js', lambda r: r.fulfill(body=js, content_type='text/javascript; charset=utf-8')); pg.goto(A.base + '/copy?design=a', wait_until='commit'); pg.wait_for_timeout(5000)
+    assert visible(pg) and design(pg) == 'old' and not pg.query_selector('.tp-side') and not pg.query_selector('#tpBottom'); pg.wait_for_selector('#mainTabs .main-tab-wrap', state='visible'); tab(pg, 'home')
 P = re.compile
-CASES = [switch, relogin, pages, printing, banner, mobile, broken(P(r'.*/api/(copy/)?design$'), '500'), broken(P(r'.*/api/(copy/)?design$'), 'hang'), broken(P(r'.*/design/design\.css'), 'abort'), broken(P(r'.*/design/design\.js'), 'abort'), broken(P(r'.*/design/icons\.js'), 'abort'), broken(P(r'.*/design/design\.js'), 'hang')]
+CASES = [switch, rescue, half, mobile_modals, relogin, pages, printing, banner, mobile, broken(P(r'.*/api/(copy/)?design$'), '500'), broken(P(r'.*/api/(copy/)?design$'), 'hang'), broken(P(r'.*/design/design\.css'), 'abort'), broken(P(r'.*/design/design\.js'), 'abort'), broken(P(r'.*/design/icons\.js'), 'abort'), broken(P(r'.*/design/design\.js'), 'hang')]
 with sync_playwright() as p:
-    b = p.chromium.launch(); [c(b) for c in CASES]; b.close()
+    b = p.chromium.launch(); [c(b) for c in (CASES if not A.only else [globals()[n] for n in A.only.split(',')])]; b.close()
 if A.out: Path(A.out).write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding='utf-8')
 sys.exit(0 if all(r['ok'] for r in results) else 1)

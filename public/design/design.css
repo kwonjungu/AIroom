@@ -1345,3 +1345,12 @@ html[data-design="a"] #tpBottom .tp-ic svg {
     margin-top: 4px !important;
   }
 }
+
+/* 창과 알림은 휴대폰 전체 메뉴(350)와 아래 메뉴(400)보다 늘 위에 온다 */
+html[data-design="a"] .modal-overlay,
+html[data-design="a"] .cal-picker-overlay {
+  z-index: 500;
+}
+html[data-design="a"] .toast-container {
+  z-index: 600;
+}

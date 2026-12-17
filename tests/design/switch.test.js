@@ -1,6 +1,6 @@
 // 디자인 스위치 API 와 두 SPA 연결부 시험. 임시 폴더의 파일 모드 서버로만 돈다(운영 저장소에 닿지 않음).
 const test = require('node:test'), assert = require('node:assert/strict');
-const fs = require('fs'), path = require('path'), { startServer } = require('../../scripts/test-server');
+const fs = require('fs'), path = require('path'), { startServer } = require('../../scripts/temp-server');
 const ROOT = path.join(__dirname, '..', '..'), read = f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n/g, '\n');
 let srv, base;
 const j = async (u, o = {}) => { const r = await fetch(base + u, { ...o, headers: { 'Content-Type': 'application/json', ...(o.headers || {}) } }); return { status: r.status, headers: r.headers, body: await r.json().catch(() => null) }; };

@@ -2,7 +2,7 @@
 // 통과하면 <저장소 밖>/gate.json 에 커밋 SHA 와 결과를 남긴다. 아스트라 판정서(approval.json)와 함께 pre-push 훅이 대조한다.
 const { spawnSync, spawn } = require('child_process'), fs = require('fs'), path = require('path'), os = require('os');
 const ROOT = path.join(__dirname, '..'), OUT = process.env.AIROOM_GATE_DIR || path.join(os.homedir(), 'work', 'AIroom-gate');
-const steps = [], { startServer } = require('./test-server');
+const steps = [], { startServer } = require('./temp-server');
 const sh = (cmd, args, o = {}) => spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8', shell: false, maxBuffer: 1 << 28, ...o });
 const git = (...a) => sh('git', a).stdout.trim();
 function step(name, cmd, args, known) {
