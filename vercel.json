@@ -62,7 +62,7 @@
       ]
     },
     {
-      "source": "/((?!vibecoding|vibe-v2|calandar|calendar).*)",
+      "source": "/((?!(?:vibecoding|vibe-v2|calandar|calendar)(?:\\.html)?(?:/|$)).*)",
       "headers": [
         {
           "key": "X-Frame-Options",

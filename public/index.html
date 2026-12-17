@@ -2698,7 +2698,9 @@ if(location.hostname.endsWith('github.io')){
 const _API_FAIL=Symbol('api_fail');
 // 항목 하나만 저장·삭제(목록 전체를 다시 쓰지 않아 다른 사람이 동시에 고친 항목을 덮지 않는다 — 2026-12-17 점검 E②, 루트 SPA 와 같은 방식)
 function _enc(s){return encodeURIComponent(s);}
-async function patchItem(coll,id,item){return await api('PATCH','/api/items/'+coll+'/'+_enc(id),item);}
+async function patchItem(coll,id,item,update){return await api('PATCH','/api/items/'+coll+'/'+_enc(id)+(update?'?mode=update':''),item);}
+// 서버 저장이 실패했는지(실패면 화면을 되돌린다 — 2026-12-17 아스트라 감사 E-2)
+function saveFailed(r){return r===_API_FAIL||r==null;}
 async function removeItem(coll,id){return await api('DELETE','/api/items/'+coll+'/'+_enc(id));}
 async function api(m,u,b,_retry=0){
     try{
@@ -3150,20 +3152,31 @@ async function addScheduleItem(dateStr,text,manager,_unused,opts){
         if(opts.fileUrl){item.fileUrl=opts.fileUrl;item.fileName=opts.fileName;item.filePath=opts.filePath;}
     }
     schedules.push(item);
-    await patchItem('schedules',item.id,item);
-    saveToLocal();renderSchedule();
+    if(saveFailed(await patchItem('schedules',item.id,item))){
+        schedules=schedules.filter(s=>s!==item);renderSchedule();
+        showToast('일정을 저장하지 못했어요. 다시 시도해 주세요.','error');return false;
+    }
+    saveToLocal();renderSchedule();return true;
 }
 async function deleteScheduleItem(id){
     pushUndo();
+    const before=schedules;
     schedules=schedules.filter(s=>s.id!==id);
-    await removeItem('schedules',id);
+    if(saveFailed(await removeItem('schedules',id))){
+        schedules=before;renderSchedule();
+        showToast('일정을 지우지 못했어요. 다시 시도해 주세요.','error');return;
+    }
     saveToLocal();renderSchedule();
 }
 async function updateScheduleItem(id,field,val){
     pushUndo();
     const item=schedules.find(s=>s.id===id);if(!item)return;
+    const had=Object.prototype.hasOwnProperty.call(item,field),old=item[field];
     item[field]=val;
-    await patchItem('schedules',id,{[field]:val});
+    if(saveFailed(await patchItem('schedules',id,{[field]:val},true))){
+        if(had)item[field]=old;else delete item[field];renderSchedule();
+        showToast('수정을 저장하지 못했어요. 새로고침한 뒤 다시 해 주세요.','error');return;
+    }
     saveToLocal();
 }
 
@@ -3523,7 +3536,7 @@ async function submitScheduleAdd(){
         showToast('Firebase 미연결 — 파일 업로드 불가','error');
     }
     schAddPendingFile=null;
-    await addScheduleItem(dateStr,joinDept(dept,text),manager,'',opts);
+    if(await addScheduleItem(dateStr,joinDept(dept,text),manager,'',opts)===false)return;
     closeModal('scheduleAddModal');
 }
 
@@ -3577,6 +3590,7 @@ async function submitScheduleEdit(){
     const editTime=schReadTime('Edit');
     if(!editTime.allDay&&!editTime.startTime){showToast('시간을 입력하세요 (하루 종일이면 종일 체크)','error');return;}
     if(!document.getElementById('scheduleEditText').value.trim()){showToast('행사명을 입력하세요','error');return;}
+    const snapshot={...item};
     pushUndo();
     item.date=document.getElementById('scheduleEditDate').value;
     item.text=joinDept(editDept,document.getElementById('scheduleEditText').value);
@@ -3599,7 +3613,11 @@ async function submitScheduleEdit(){
         showToast('Firebase 미연결 — 파일 업로드 불가','error');
     }
     schEditPendingFile=null;
-    await api('POST','/api/schedules',schedules);
+    // emoji 는 지운 값(null)으로 보내야 서버 merge 뒤에도 남지 않는다
+    if(saveFailed(await patchItem('schedules',id,{...item,emoji:null},true))){
+        for(const k of Object.keys(item))delete item[k];Object.assign(item,snapshot);renderSchedule();
+        showToast('일정을 저장하지 못했어요. 새로고침한 뒤 다시 해 주세요.','error');return;
+    }
     saveToLocal();renderSchedule();
     closeModal('scheduleEditModal');
     showToast('일정이 수정되었습니다','success');
@@ -6485,15 +6503,19 @@ async function saveNews(){
         }
     }
 
-    let saved;
+    let saved,snapshot=null;
     if(id){
         const post=newsPosts.find(p=>p.id===id);
-        if(post){post.title=title;post.content=content;post.author=author;post.images=imageUrls;post.updatedAt=new Date().toISOString();saved=post;}
+        if(post){snapshot={...post};post.title=title;post.content=content;post.author=author;post.images=imageUrls;post.updatedAt=new Date().toISOString();saved=post;}
     } else {
         saved={id:'news_'+Date.now(),title,content,author,images:imageUrls,createdAt:new Date().toISOString()};
         newsPosts.unshift(saved);
     }
-    if(saved) await patchItem('news',saved.id,saved);
+    if(saved&&saveFailed(await patchItem('news',saved.id,saved,!!snapshot))){
+        if(snapshot){for(const k of Object.keys(saved))delete saved[k];Object.assign(saved,snapshot);}
+        else newsPosts=newsPosts.filter(p=>p!==saved);
+        renderNews();showToast('소식을 저장하지 못했어요. 쓴 내용은 창에 그대로 있어요.','error');return;
+    }
     saveToLocal();
     closeModal('newsModal');renderNews();
     showToast('소식 저장 완료','success');
@@ -6501,8 +6523,10 @@ async function saveNews(){
 
 async function deleteNews(id){
     if(!confirm('이 소식을 삭제하시겠습니까?'))return;
+    const before=newsPosts;
     newsPosts=newsPosts.filter(p=>p.id!==id);
-    await removeItem('news',id);saveToLocal();
+    if(saveFailed(await removeItem('news',id))){newsPosts=before;renderNews();showToast('소식을 지우지 못했어요. 다시 시도해 주세요.','error');return;}
+    saveToLocal();
     renderNews();showToast('삭제 완료','success');
 }
 
