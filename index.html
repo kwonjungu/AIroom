@@ -2579,7 +2579,7 @@ async function api(m,u,b){
         return data;
     }catch(e){
         console.error('API 오류:',m,u,e);
-        if(m!=='GET'){showToast('서버 저장 실패 (로컬 백업 중)','error');setTimeout(saveToLocal,100);}
+        if(m!=='GET'){showToast(/\(409\)/.test(e.message)?'다른 사람이 먼저 고쳤어요. 새로고침한 뒤 다시 저장해 주세요.':'서버 저장 실패 (로컬 백업 중)','error');setTimeout(saveToLocal,100);}
         return null;
     }
 }

@@ -2696,6 +2696,10 @@ if(location.hostname.endsWith('github.io')){
     window.fetch=(u,o)=>(typeof u==='string'&&u.startsWith('/')&&!u.startsWith('//'))?_fetch('https://a-iroom.vercel.app'+u,o):_fetch(u,o);
 }
 const _API_FAIL=Symbol('api_fail');
+// 항목 하나만 저장·삭제(목록 전체를 다시 쓰지 않아 다른 사람이 동시에 고친 항목을 덮지 않는다 — 2026-12-17 점검 E②, 루트 SPA 와 같은 방식)
+function _enc(s){return encodeURIComponent(s);}
+async function patchItem(coll,id,item){return await api('PATCH','/api/items/'+coll+'/'+_enc(id),item);}
+async function removeItem(coll,id){return await api('DELETE','/api/items/'+coll+'/'+_enc(id));}
 async function api(m,u,b,_retry=0){
     try{
         const o={method:m,headers:{'Content-Type':'application/json'}};
@@ -2712,6 +2716,11 @@ async function api(m,u,b,_retry=0){
         }
         if(!r.ok){
             const errText=await r.text().catch(()=>'');
+            // 요청 자체가 거절된 4xx(형식 오류·권한·충돌)는 같은 요청을 다시 보내지 않는다(2026-12-17 점검 E①). 408·429만 다시 시도.
+            if(r.status>=400&&r.status<500&&r.status!==408&&r.status!==429){
+                if(m!=='GET')showToast(r.status===409?'다른 사람이 먼저 고쳤어요. 새로고침한 뒤 다시 저장해 주세요.':('저장하지 못했어요 ('+r.status+')'),'error');
+                return _API_FAIL;
+            }
             // 재시도 (최대 2회)
             if(_retry<2){
                 console.warn('API 재시도 ('+(_retry+1)+'/2):',u);
@@ -3141,20 +3150,20 @@ async function addScheduleItem(dateStr,text,manager,_unused,opts){
         if(opts.fileUrl){item.fileUrl=opts.fileUrl;item.fileName=opts.fileName;item.filePath=opts.filePath;}
     }
     schedules.push(item);
-    await api('POST','/api/schedules',schedules);
+    await patchItem('schedules',item.id,item);
     saveToLocal();renderSchedule();
 }
 async function deleteScheduleItem(id){
     pushUndo();
     schedules=schedules.filter(s=>s.id!==id);
-    await api('POST','/api/schedules',schedules);
+    await removeItem('schedules',id);
     saveToLocal();renderSchedule();
 }
 async function updateScheduleItem(id,field,val){
     pushUndo();
     const item=schedules.find(s=>s.id===id);if(!item)return;
     item[field]=val;
-    await api('POST','/api/schedules',schedules);
+    await patchItem('schedules',id,{[field]:val});
     saveToLocal();
 }
 
@@ -6476,17 +6485,16 @@ async function saveNews(){
         }
     }
 
+    let saved;
     if(id){
         const post=newsPosts.find(p=>p.id===id);
-        if(post){post.title=title;post.content=content;post.author=author;post.images=imageUrls;post.updatedAt=new Date().toISOString();}
+        if(post){post.title=title;post.content=content;post.author=author;post.images=imageUrls;post.updatedAt=new Date().toISOString();saved=post;}
     } else {
-        newsPosts.unshift({
-            id:'news_'+Date.now(),title,content,author,
-            images:imageUrls,
-            createdAt:new Date().toISOString()
-        });
+        saved={id:'news_'+Date.now(),title,content,author,images:imageUrls,createdAt:new Date().toISOString()};
+        newsPosts.unshift(saved);
     }
-    await api('POST','/api/news',newsPosts);saveToLocal();
+    if(saved) await patchItem('news',saved.id,saved);
+    saveToLocal();
     closeModal('newsModal');renderNews();
     showToast('소식 저장 완료','success');
 }
@@ -6494,7 +6502,7 @@ async function saveNews(){
 async function deleteNews(id){
     if(!confirm('이 소식을 삭제하시겠습니까?'))return;
     newsPosts=newsPosts.filter(p=>p.id!==id);
-    await api('POST','/api/news',newsPosts);saveToLocal();
+    await removeItem('news',id);saveToLocal();
     renderNews();showToast('삭제 완료','success');
 }
 
