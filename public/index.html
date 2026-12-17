@@ -2705,12 +2705,12 @@ async function removeItem(coll,id){return await api('DELETE','/api/items/'+coll+
 // 순서·통째 치환·섹션/탭 속 항목 단위 저장(루트 SPA 와 같은 헬퍼, 서버 라우트는 이미 있음)
 async function reorderItems(coll,ids){return await api('POST','/api/items/'+coll+'/reorder',{ids});}
 async function replaceItems(coll,arr){return await api('POST','/api/items/'+coll+'/replace',arr);}
-async function patchSectionItem(secId,itemId,item){return await api('PATCH','/api/sections/'+_enc(secId)+'/items/'+_enc(itemId),item);}
+async function patchSectionItem(secId,itemId,item,update){return await api('PATCH','/api/sections/'+_enc(secId)+'/items/'+_enc(itemId)+(update?'?mode=update':''),item);}
 async function removeSectionItem(secId,itemId){return await api('DELETE','/api/sections/'+_enc(secId)+'/items/'+_enc(itemId));}
 async function patchTabSection(tabId,secId,sec){return await api('PATCH','/api/tabs/'+_enc(tabId)+'/sections/'+_enc(secId),sec);}
 async function removeTabSection(tabId,secId){return await api('DELETE','/api/tabs/'+_enc(tabId)+'/sections/'+_enc(secId));}
 async function reorderTabSections(tabId,ids){return await api('POST','/api/tabs/'+_enc(tabId)+'/sections/reorder',{ids});}
-async function patchTabSectionItem(tabId,secId,itemId,item){return await api('PATCH','/api/tabs/'+_enc(tabId)+'/sections/'+_enc(secId)+'/items/'+_enc(itemId),item);}
+async function patchTabSectionItem(tabId,secId,itemId,item,update){return await api('PATCH','/api/tabs/'+_enc(tabId)+'/sections/'+_enc(secId)+'/items/'+_enc(itemId)+(update?'?mode=update':''),item);}
 async function removeTabSectionItem(tabId,secId,itemId){return await api('DELETE','/api/tabs/'+_enc(tabId)+'/sections/'+_enc(secId)+'/items/'+_enc(itemId));}
 async function moveSectionAcrossTabs(fromTabId,toTabId,secId){return await api('POST','/api/sections/move',{fromTabId,toTabId,secId});}
 // 실패한 삭제를 되돌릴 때 원래 자리에 다시 끼운다(그사이 같은 id 가 다시 생겼으면 그대로 둠)
@@ -5322,10 +5322,10 @@ async function saveItem(){
     }
     // 섹션 전체(또는 탭 전체)를 다시 쓰지 않고 이 항목 하나만 저장
     const tabId=isCustom?rawSecId.split(':')[1]:null;
-    const r=savedItem?(isCustom?await patchTabSectionItem(tabId,sec.id,savedItem.id,savedItem):await patchSectionItem(sec.id,savedItem.id,savedItem)):null;
+    const r=savedItem?(isCustom?await patchTabSectionItem(tabId,sec.id,savedItem.id,savedItem,!!prev):await patchSectionItem(sec.id,savedItem.id,savedItem,!!prev)):null;
     const render=()=>{if(isCustom){saveToLocal();renderCustomPages();}else renderSections();};
     if(saveFailed(r)){
-        if(newPath&&newPath!==(prev&&prev.filePath))deleteFromFirebase(newPath,{silent:true});
+        // 새로 올린 파일은 지우지 않는다: 응답만 끊긴 경우 서버는 이미 이 파일을 가리킬 수 있다(일정과 같은 원칙, 아스트라 감사 4)
         if(savedItem){
             // 그사이 다시 불러와 섹션이 바뀌었을 수 있으니 지금 섹션을 다시 찾고, 그 자리에 이 저장의 객체가 그대로 있을 때만 되돌린다
             const curSec=isCustom?((tabsConfig.find(t=>t.id===tabId)||{}).sections||[]).find(s=>s.id===secId):sections.find(s=>s.id===secId);

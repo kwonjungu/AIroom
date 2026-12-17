@@ -1345,6 +1345,7 @@ app.patch('/api/sections/:secId/items/:itemId', requireAuth, async (req, res) =>
             if (!Array.isArray(sec.items)) sec.items = [];
             const incoming = { ...(req.body || {}), id: itemId };
             const idx = sec.items.findIndex(i => i && i.id === itemId);
+            if (idx === -1 && req.query.mode === 'update') { const err = new Error('다른 사람이 이미 지운 항목입니다. 새로고침해 주세요.'); err.status = 409; throw err; }
             if (idx === -1) sec.items.push(incoming);
             else sec.items[idx] = { ...sec.items[idx], ...incoming };
             await writeData('sections.json', arr);
@@ -1458,6 +1459,7 @@ app.patch('/api/tabs/:tabId/sections/:secId/items/:itemId', requireAuth, async (
             if (!Array.isArray(sec.items)) sec.items = [];
             const incoming = { ...(req.body || {}), id: itemId };
             const idx = sec.items.findIndex(i => i && i.id === itemId);
+            if (idx === -1 && req.query.mode === 'update') { const err = new Error('다른 사람이 이미 지운 항목입니다. 새로고침해 주세요.'); err.status = 409; throw err; }
             if (idx === -1) sec.items.push(incoming);
             else sec.items[idx] = { ...sec.items[idx], ...incoming };
             await writeData('tabs.json', arr);
