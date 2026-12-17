@@ -46,5 +46,29 @@
       "source": "/용천이/(.*)",
       "destination": "https://yongcheon.vercel.app/%EC%9A%A9%EC%B2%9C%EC%9D%B4/$1"
     }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        }
+      ]
+    },
+    {
+      "source": "/((?!vibecoding|vibe-v2|calandar|calendar).*)",
+      "headers": [
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        }
+      ]
+    }
   ]
 }

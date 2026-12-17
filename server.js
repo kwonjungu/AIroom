@@ -8,6 +8,16 @@ const IS_VERCEL = !!process.env.VERCEL;
 // Vercel 프록시 뒤에서 req.ip가 실제 클라이언트 IP(x-forwarded-for)가 되도록 함.
 // 미설정 시 전 방문자가 프록시 내부 IP 하나로 묶여 레이트리밋 버킷을 공유하게 됨 (전면 429 마비 사고).
 app.set('trust proxy', true);
+// 보안 헤더(2026-12-17 점검 D배치). Vercel 에서는 정적 파일을 CDN 이 바로 내주므로 vercel.json headers 에도 같은 값을 둔다.
+// 클릭재킹 방지(X-Frame-Options)는 학생·연수용 페이지(vibecoding·vibe-v2·calandar)를 다른 곳에 넣어 쓸 수 있게 빼 둔다.
+app.disable('x-powered-by');
+const FRAME_OPEN = /^\/(vibecoding|vibe-v2|calandar|calendar)(\.html)?(\/|$)/i;
+app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (!FRAME_OPEN.test(req.path)) res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    next();
+});
 const LOCAL_DATA_DIR = path.join(__dirname, 'data');
 // Upstash 직접 or Vercel 마켓플레이스(KV_REST_API_*) 둘 다 지원
 // .env 파일 로드 (있으면)
