@@ -26,8 +26,14 @@ app.use((req, res, next) => {
 // CSP 위반 보고(브라우저가 자동으로 보냄, 인증 없음). 하루 단위로 (지시어·막힌 출처·페이지 경로) 개수만 센다.
 // 서명·배부 링크 토큰과 쿼리스트링은 남기지 않는다. 관리자는 GET /api/csp-report 로 본다.
 const cspMem = new Map();
-const cspOrigin = u => { try { if (!u || /^(inline|eval|data|blob|wasm-eval|trusted-types-sink)$/.test(u)) return u || '-'; const x = new URL(u); return x.protocol === 'data:' || x.protocol === 'blob:' ? x.protocol.slice(0, -1) : x.origin; } catch (e) { return String(u).slice(0, 40); } };
-const cspPath = u => { try { const pth = new URL(u).pathname; return pth.replace(/^\/(copy\/)?(sign|doc)\/[^/]+/, '/$1$2/:token').slice(0, 80); } catch (e) { return '-'; } };
+const cspOrigin = u => { try { if (!u || /^(inline|eval|data|blob|wasm-eval|trusted-types-sink)$/.test(u)) return u || '-'; const x = new URL(u); return (x.protocol === 'data:' || x.protocol === 'blob:' ? x.protocol.slice(0, -1) : x.origin).slice(0, 80); } catch (e) { return String(u).slice(0, 40); } };
+const cspPath = u => { try { const pth = new URL(u).pathname; return pth.replace(/^\/(copy\/)?(sign|doc)\/[^/]+/i, '/$1$2/:token').slice(0, 80); } catch (e) { return '-'; } };
+// 하루 해시 필드 500개 상한 — 검사와 증가·만료를 Lua 하나로(아스트라 감사 6)
+const LUA_CSP_COUNT = `
+if redis.call('HEXISTS', KEYS[1], ARGV[1]) == 0 and redis.call('HLEN', KEYS[1]) >= 500 then return -1 end
+local n = redis.call('HINCRBY', KEYS[1], ARGV[1], 1)
+if n == 1 then redis.call('EXPIRE', KEYS[1], 2592000) end
+return n`;
 app.post('/api/csp-report', rateLimit('csp-report', 60, 60 * 1000),
     express.json({ type: ['application/csp-report', 'application/reports+json', 'application/json'], limit: '16kb' }),
     async (req, res) => {
@@ -40,7 +46,7 @@ app.post('/api/csp-report', rateLimit('csp-report', 60, 60 * 1000),
                 const dir = String(r['effective-directive'] || r.effectiveDirective || r['violated-directive'] || '-').split(' ')[0].slice(0, 30);
                 const field = [dir, cspOrigin(r['blocked-uri'] || r.blockedURL), cspPath(r['document-uri'] || r.documentURL)].join(' ');
                 if (redis) {
-                    try { const k = 'csp:report:' + day; if (Number(await redis.hlen(k)) >= 500 && !(await redis.hexists(k, field))) continue; const n = await redis.hincrby(k, field, 1); if (n === 1) { await redis.expire(k, 30 * 86400); console.log('[CSP]', field); } continue; } catch (e) { /* 메모리로 */ }
+                    try { const n = Number(await redis.eval(LUA_CSP_COUNT, ['csp:report:' + day], [field])); if (n === 1) console.log('[CSP]', field); continue; } catch (e) { /* 메모리로 */ }
                 }
                 if (cspMem.size < 2000) cspMem.set(day + '|' + field, (cspMem.get(day + '|' + field) || 0) + 1);
             }
@@ -1204,8 +1210,22 @@ app.delete('/api/items/:collection/:id', requireAuth, rateLimit('items-delete', 
                     throw docError(403, '비밀번호가 올바르지 않습니다.');
                 }
             }
-            await writeData(file, arr.filter(x => !x || x.id !== id));
+            let rest = arr.filter(x => !x || x.id !== id);
+            // 교직원 삭제 + ?renumber=1: 남은 사람 번호(no)를 같은 잠금 안에서 1부터 다시 매긴다(따로 저장하다 일부 실패해 번호가 겹치지 않게 — 아스트라 감사 6)
+            if (collection === 'staff' && req.query.renumber === '1') rest = rest.map((x, i) => (x && typeof x === 'object' ? { ...x, no: i + 1 } : x));
+            await writeData(file, rest);
         });
+        // 교직원 삭제 + ?renumber=1: 그 사람의 이수 기록을 서버 기준으로 모두 지운다(화면에 없던 기록까지)
+        if (collection === 'staff' && req.query.renumber === '1') {
+            await withRedisLock('data:training-records', async () => {
+                const records = (await readData('training-records.json')) || {};
+                let changed = false;
+                for (const tid of Object.keys(records)) {
+                    if (records[tid] && typeof records[tid] === 'object' && Object.prototype.hasOwnProperty.call(records[tid], id)) { delete records[tid][id]; changed = true; }
+                }
+                if (changed) await writeData('training-records.json', records);
+            });
+        }
         res.json({ success: true });
     } catch (e) {
         res.status(e.status || 500).json({ error: e.status && e.status < 500 ? e.message : '서버 오류가 발생했습니다.' });
@@ -1223,7 +1243,10 @@ app.post('/api/items/:collection/reorder', requireAuth, async (req, res) => {
         await withRedisLock('data:' + collection, async () => {
             let arr = (await readData(file)) || [];
             if (!Array.isArray(arr)) return;
-            await writeData(file, reorderArrayByIds(arr, ids));
+            let out = reorderArrayByIds(arr, ids);
+            // 교직원 + renumber: 순서와 번호(no)를 한 번에 저장(아스트라 감사 6 — 따로 저장하면 일부 실패 때 번호 중복)
+            if (collection === 'staff' && req.body.renumber === true) out = out.map((x, i) => (x && typeof x === 'object' ? { ...x, no: i + 1 } : x));
+            await writeData(file, out);
         });
         res.json({ success: true });
     } catch (e) {

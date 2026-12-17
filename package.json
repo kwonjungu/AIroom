@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "npm run test:vibe:unit && npm run test:vibe:contracts",
+    "test": "npm run test:vibe:unit && npm run test:vibe:contracts && node --test tests/csp.test.js",
     "test:vibe:unit": "node --test \"tests/vibe/unit/**/*.test.js\"",
     "test:vibe:contracts": "node --test \"tests/vibe/contracts/**/*.test.js\"",
     "test:vibe:integration": "node --test \"tests/vibe/integration/**/*.test.js\"",

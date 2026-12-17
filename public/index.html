@@ -5503,6 +5503,7 @@ async function saveLink(){
     let saved,prev=null;const data={name:nm,url,description:desc,category:cat,icon:selectedIcon};
     if(eid){const i=links.findIndex(l=>l.id===eid);if(i!==-1){prev=links[i];links[i]={...links[i],...data};saved=links[i];}}
     else{saved={id:'l'+Date.now(),...data,favorite:false,createdAt:new Date().toISOString().split('T')[0]};links.push(saved);}
+    if(eid&&!saved){showToast('그사이 지워진 링크예요. 새로고침해 주세요.','error');return;}
     if(saved&&saveFailed(await patchItem('links',saved.id,prev?data:saved,!!prev))){
         // 이 저장이 바꾼 칸만, 그사이 다시 바뀌지 않았을 때만 되돌린다
         if(prev){for(const k of Object.keys(data))if(saved[k]===data[k]){if(Object.prototype.hasOwnProperty.call(prev,k))saved[k]=prev[k];else delete saved[k];}}
@@ -6419,14 +6420,13 @@ async function moveStaff(sid,dir){
     const newIdx=idx+dir;if(newIdx<0||newIdx>=staff.length)return;
     const before=staff.slice();
     [staff[idx],staff[newIdx]]=[staff[newIdx],staff[idx]];
-    const changed=[];
-    staff.forEach((s,i)=>{if(s.no!==i+1){changed.push({s,from:s.no,to:i+1});s.no=i+1;}});
-    const [okNo,rOrd]=await Promise.all([_patchStaffNos(changed),reorderItems('staff',staff.map(s=>s.id))]);
+    staff.forEach((s,i)=>{s.no=i+1;});
+    // 순서와 번호를 서버가 한 잠금 안에서 함께 저장한다(따로 저장하다 일부 실패하면 번호가 겹쳤다 — 아스트라 감사 6)
+    const rOrd=await api('POST','/api/items/staff/reorder',{ids:staff.map(s=>s.id),renumber:true});
     if(saveFailed(rOrd)){
-        // 순서 저장 실패: 그사이 목록이 또 바뀌지 않았을 때만 원래 순서로
+        // 그사이 목록이 또 바뀌지 않았을 때만 원래 순서·번호로
         if(staff.length===before.length&&staff[idx]===before[newIdx]&&staff[newIdx]===before[idx]){[staff[idx],staff[newIdx]]=[staff[newIdx],staff[idx]];}
-    }
-    if(!okNo||saveFailed(rOrd)){
+        staff.forEach((s,i)=>{s.no=i+1;}); // 서버는 그대로이므로 화면 번호도 지금 순서대로
         renderStaffList();renderRegisterTable();
         showToast('순서를 저장하지 못했어요. 새로고침한 뒤 다시 해 주세요.','error');return;
     }
@@ -6438,21 +6438,15 @@ async function deleteStaffMember(sid){
     if(!confirm(`"${s.name}" (${s.position})을(를) 삭제하시겠습니까?\n해당 교직원의 모든 이수 기록도 함께 삭제됩니다.`))return;
     const at=staff.indexOf(s);
     staff=staff.filter(x=>x.id!==sid);
-    if(saveFailed(await removeItem('staff',sid))){
+    // ?renumber=1: 서버가 같은 요청에서 남은 사람 번호를 다시 매기고 그 사람 이수 기록을 모두 지운다(아스트라 감사 6)
+    if(saveFailed(await api('DELETE','/api/items/staff/'+_enc(sid)+'?renumber=1'))){
         _restoreAt(staff,at,s);renderStaffList();renderRegisterTable();populateRegSelect();
         showToast('교직원을 지우지 못했어요. 다시 시도해 주세요.','error');return;
     }
-    // 번호 다시 매기기 — 바뀐 사람만 저장
-    const changed=[];
-    staff.forEach((x,i)=>{if(x.no!==i+1){changed.push({s:x,from:x.no,to:i+1});x.no=i+1;}});
-    const okNo=await _patchStaffNos(changed);
-    // 이수 기록에서도 삭제 — 기록 전체를 다시 쓰지 않고 그 사람 칸만 비운다(다른 사람이 그사이 올린 이수증을 덮지 않게)
-    const recTids=Object.keys(trainingRecords).filter(tid=>trainingRecords[tid]&&trainingRecords[tid][sid]);
-    const recRs=await Promise.all(recTids.map(tid=>api('PATCH','/api/training-records/'+_enc(tid)+'/'+_enc(sid),{})));
-    recTids.forEach((tid,i)=>{if(!saveFailed(recRs[i])&&trainingRecords[tid])delete trainingRecords[tid][sid];});
+    staff.forEach((x,i)=>{x.no=i+1;});
+    Object.keys(trainingRecords).forEach(tid=>{if(trainingRecords[tid])delete trainingRecords[tid][sid];});
     saveToLocal();
     renderStaffList();renderRegisterTable();populateRegSelect();
-    if(!okNo||recRs.some(saveFailed)){showToast(`${s.name} 삭제는 됐지만 번호·이수 기록 일부를 정리하지 못했어요. 새로고침해 주세요.`,'error');return;}
     showToast(`${s.name} 삭제 완료`,'success');
 }
 
@@ -7066,6 +7060,7 @@ async function saveTraining(){
         saved={id:'t_'+Date.now(),no:maxNo+1,...data};
         trainings.push(saved);
     }
+    if(tid&&!saved){showToast('그사이 지워진 연수예요. 새로고침해 주세요.','error');return;}
     if(saved&&saveFailed(await patchItem('trainings',saved.id,prev?data:saved,!!prev))){
         // 이 저장이 바꾼 칸만, 그사이 다시 바뀌지 않았을 때만 되돌린다
         if(prev){for(const k of Object.keys(data))if(saved[k]===data[k]){if(Object.prototype.hasOwnProperty.call(prev,k))saved[k]=prev[k];else delete saved[k];}}
