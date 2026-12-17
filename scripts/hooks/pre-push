@@ -1,0 +1,4 @@
+#!/bin/sh
+# 운영 브랜치(main, claude/school-admin-portal-APgza)로 가는 푸시는 아스트라가 허가한 커밋만 통과한다.
+# 허가서: ~/work/AIroom-gate/approval.json (scripts/approve.js 가 감사 결과로 만든다). 설치: node scripts/install-hooks.js
+exec node "$(git rev-parse --show-toplevel)/scripts/check-push.js"

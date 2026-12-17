@@ -871,6 +871,7 @@ const DATA_ROUTES = [
 // settings.json 의 auth(접속·관리자 코드 해시)는 화면에 내려보내지도, 화면이 보낸 값으로 바꾸지도 않는다.
 // 일반 접속 코드로 들어온 사람이 관리자 해시를 읽거나 자기 해시로 덮어써 관리자(+ /hub 관리자)가 되던 문제(2026-11-30 자문).
 // 코드 변경은 /api/admin/change-codes 만 한다.
+const DESIGNS = new Set(['old', 'a']); // 화면 디자인: 예전 화면 / 교무수첩(public/design)
 const isPlainObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
 function stripSettingsSecrets(data) {
     if (!isPlainObject(data)) return {};
@@ -882,6 +883,9 @@ async function keepSettingsSecrets(incoming) {
     if (!isPlainObject(incoming)) throw docError(400, '설정 값 형식이 올바르지 않습니다.');
     const body = stripSettingsSecrets(incoming);
     const cur = await readData('settings.json');
+    // 화면 디자인 스위치는 POST /api/admin/design 만 바꾼다(배너 저장·가져오기가 옛 값을 되돌리지 않게)
+    delete body.design;
+    if (isPlainObject(cur) && DESIGNS.has(cur.design)) body.design = cur.design;
     if (isPlainObject(cur) && authCodesComplete(cur.auth)) body.auth = cur.auth;
     // 저장된 코드 해시를 확인하지 못했으면 설정 저장을 거절한다(해시 없이 저장되면 다음 로그인에서 코드가 사라진다 — 점검 S3).
     // 시연용 카피본 설정에는 원래 코드가 없으므로(로그인 없이 쓰는 공간) 이 검사에서 뺀다. 화면이 보낸 auth 는 위에서 이미 걷어냈다.
@@ -2196,7 +2200,7 @@ app.post('/api/import', requireAdmin, async (req, res) => {
         if (trainingRecords) writes.push(writeData('training-records.json', trainingRecords));
         if (schedules) writes.push(writeData('schedules.json', schedules));
         if (tabs) writes.push(writeData('tabs.json', tabs));
-        if (settingsBody) writes.push(writeData('settings.json', settingsBody));
+        if (settingsBody) writes.push(withRedisLock('data:settings', async () => writeData('settings.json', await keepSettingsSecrets(settings))));
         if (news) writes.push(writeData('news.json', news));
         if (collections) writes.push(writeData('collections.json', collections.map ? collections.map(d => d && typeof d === 'object' && typeof d.password === 'string' ? { ...d, password: hashDocPassword(d.password) } : d) : collections));
         if (esignDocs) writes.push(writeData('esign-docs.json', esignDocs.map ? esignDocs.map(d => d && typeof d === 'object' && typeof d.password === 'string' ? { ...d, password: hashDocPassword(d.password) } : d) : esignDocs));
@@ -3189,6 +3193,27 @@ app.post('/api/admin/sessions/clear', requireAdmin, async (req, res) => {
         console.error('세션 일괄 종료 실패:', e.message);
         res.status(503).json({ error: '세션을 종료하지 못했습니다. 잠시 후 다시 시도해 주세요.' });
     }
+});
+
+// 화면 디자인 스위치. 읽기는 로그인 전 첫 화면에서도 필요해 값 하나만 공개한다. 시연본(/copy)도 실서비스와 같은 디자인을 따른다.
+app.get('/api/design', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+        const settings = await nsStore.run(undefined, () => readData('settings.json'));
+        res.json({ design: isPlainObject(settings) && DESIGNS.has(settings.design) ? settings.design : 'old' });
+    } catch (e) { res.status(503).json({ error: '디자인 설정을 읽지 못했습니다.' }); }
+});
+app.post('/api/admin/design', requireAdmin, async (req, res) => {
+    const design = req.body && req.body.design;
+    if (typeof design !== 'string' || !DESIGNS.has(design)) return res.status(400).json({ error: '디자인 값이 올바르지 않습니다.' });
+    try {
+        await withRedisLock('data:settings', async () => {
+            const settings = await readData('settings.json');
+            if (!isPlainObject(settings) || !authCodesComplete(settings.auth)) throw docError(503, '현재 설정을 확인하지 못해 바꾸지 않았습니다.');
+            await writeData('settings.json', { ...settings, design });
+        });
+        res.json({ success: true, design });
+    } catch (e) { const known = e.status && e.status < 600; res.status(known ? e.status : 500).json({ error: known ? e.message : '디자인을 바꾸지 못했습니다.' }); }
 });
 
 // 인증 코드 변경 (런타임 — 환경변수에 반영되지 않으므로 재시작 시 초기화)
