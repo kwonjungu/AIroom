@@ -1143,6 +1143,8 @@ app.patch('/api/items/:collection/:id', requireAuth, rateLimit('items-patch', 12
             if (idx !== -1 && req.query.mode === 'create') return;
             // ?mode=fill: 있는 항목의 비어 있는 필드(없음·null·''·빈 배열)만 채운다 — 그사이 남이 넣은 값은 그대로(아스트라 감사 7)
             if (req.query.mode === 'fill') {
+                // 탭의 sections 만 — 다른 컬렉션은 문서 비밀번호·제출 기록 보호 처리를 거쳐야 하므로 이 분기를 쓰지 않는다(아스트라 감사 8)
+                if (collection !== 'tabs' || Object.keys(req.body || {}).some(k => k !== 'sections')) throw docError(400, 'fill 은 탭 sections 에만 쓸 수 있습니다.');
                 if (idx === -1) throw docError(409, '다른 사람이 이미 지운 항목입니다. 새로고침해 주세요.');
                 const cur = arr[idx], isEmpty = v => v == null || v === '' || (Array.isArray(v) && v.length === 0);
                 const add = {};
