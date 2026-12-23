@@ -214,3 +214,22 @@ test('#3-3 xmlEscape가 XML 1.0 비허용 제어문자를 제거하고 서명 �
     assert.match(sectionXml, /백암초등학교/);
     assert.match(sectionXml, /<hp:pos [^>]*vertAlign="CENTER" horzAlign="LEFT" vertOffset="0" horzOffset="\d+"\/>/);
 });
+
+test('병가·장기재직휴가는 기타, 국외여행(41조)는 41조연수로 집계', () => {
+    const days = {
+        '2027-01-04': '병가', '2027-01-05': '장기재직휴가',
+        '2027-01-06': '41조연수', '2027-01-07': '국외여행(41조)', '2027-01-08': '국외여행(41조)',
+        '2027-01-11': '오전근무/오후국외여행(41조)',
+        '2027-01-12': '오전41조/오후국외여행(41조)',
+        '2027-01-13': '오전병가/오후장기재직휴가',
+        '2027-01-14': '오전국외여행(41조)/오후연가',
+    };
+    const s = hwpx.summarize(days);
+    assert.deepStrictEqual([s.other, s.fortyOne, s.workForty, s.leave, s.work, s.total], [3, 4.5, 1, 0.5, 0, 9]);
+    const rows = hwpx.buildFortyOnePeriods(days);
+    assert.deepStrictEqual(rows.map(r => `${r.range}:${r.days}`),
+        ['1.6:1', '1.7 ~ 1.8:2', '1.12(오전):0.5', '1.12(오후):0.5', '1.14(오전):0.5']);
+    assert.strictEqual(rows.reduce((a, r) => a + r.days, 0), s.fortyOne);
+    const labels = hwpx.buildCalendarWeeks(days, null).flat().map(c => c.status).filter(Boolean);
+    assert.deepStrictEqual(labels, ['병가', '장기재직', '제41조', '국외(41조)', '국외(41조)', '근무/국외', '41조/국외', '병가/장기', '국외/연가']);
+});
