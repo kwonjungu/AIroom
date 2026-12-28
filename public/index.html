@@ -1903,6 +1903,8 @@
             <span style="display:inline-block;width:12px;height:12px;background:#D6336C;vertical-align:middle;margin:0 4px 0 8px;"></span>병가
             <span style="display:inline-block;width:12px;height:12px;background:#795548;vertical-align:middle;margin:0 4px 0 8px;"></span>장기재직휴가
             <span style="display:inline-block;width:12px;height:12px;background:#20C9B0;vertical-align:middle;margin:0 4px 0 8px;"></span>국외여행(41조)
+            <span style="display:inline-block;width:12px;height:12px;background:#9DB4FF;vertical-align:middle;margin:0 4px 0 8px;"></span>공가
+            <span style="display:inline-block;width:12px;height:12px;background:#B5E550;vertical-align:middle;margin:0 4px 0 8px;"></span>특별휴가
             <span style="display:inline-block;width:12px;height:12px;background:linear-gradient(to bottom,#FFA0A0 50%,#228B22 50%);vertical-align:middle;margin:0 4px 0 8px;"></span>반반(칸 위 오전·아래 오후)
             <span style="display:inline-block;width:12px;height:12px;background:#D9D9D9;vertical-align:middle;margin:0 4px 0 8px;"></span>토·일·공휴일
             <div style="margin-top:6px;">💡 내 칸은 위가 <b>오전</b>, 아래가 <b>오후</b>입니다. 오전을 고르면 오후도 같이 바뀌고, 오후만 다르게 고르면 반반으로 저장됩니다. '-'를 고르면 그날이 비워집니다.</div>
@@ -13414,6 +13416,8 @@ const WS_STATUSES = [
     { value:'병가', label:'병가', bg:'#D6336C', fg:'#fff' },
     { value:'장기재직휴가', label:'장기재직휴가', bg:'#795548', fg:'#fff' },
     { value:'국외여행(41조)', label:'국외여행(41조)', bg:'#20C9B0', fg:'#000' },
+    { value:'공가', label:'공가', bg:'#9DB4FF', fg:'#000' },
+    { value:'특별휴가', label:'특별휴가', bg:'#B5E550', fg:'#000' },
 ];
 const WS_WEEKDAY_KOR = ['일','월','화','수','목','금','토'];
 function wsIsoDateRange(s, e){
@@ -13703,7 +13707,7 @@ function renderWinterDailyStatus(){
         groups[key].push(s);
     }
 
-    const displayOrder=['근무','출장','출장연수','41조연수','연가','기타','재택근무','병가','장기재직휴가','국외여행(41조)','오전근무/오후41조','오전출장/오후41조','토·일·공휴일','미입력'];
+    const displayOrder=['근무','출장','출장연수','41조연수','연가','기타','재택근무','병가','장기재직휴가','국외여행(41조)','공가','특별휴가','오전근무/오후41조','오전출장/오후41조','토·일·공휴일','미입력'];
     const COLORS={
         '근무':{bg:'#0080C0',fg:'#fff'},
         '출장':{bg:'#FFA0A0',fg:'#000'},
@@ -13715,6 +13719,8 @@ function renderWinterDailyStatus(){
         '병가':{bg:'#D6336C',fg:'#fff'},
         '장기재직휴가':{bg:'#795548',fg:'#fff'},
         '국외여행(41조)':{bg:'#20C9B0',fg:'#000'},
+        '공가':{bg:'#9DB4FF',fg:'#000'},
+        '특별휴가':{bg:'#B5E550',fg:'#000'},
         '토·일·공휴일':{bg:'#757575',fg:'#fff'},
         '미입력':{bg:'#E0E0E0',fg:'#555'}
     };

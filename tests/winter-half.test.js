@@ -233,3 +233,15 @@ test('병가·장기재직휴가는 기타, 국외여행(41조)는 41조연수�
     const labels = hwpx.buildCalendarWeeks(days, null).flat().map(c => c.status).filter(Boolean);
     assert.deepStrictEqual(labels, ['병가', '장기재직', '제41조', '국외(41조)', '국외(41조)', '근무/국외', '41조/국외', '병가/장기', '국외/연가']);
 });
+
+test('공가·특별휴가는 기타로 집계', () => {
+    const days = {
+        '2027-01-04': '공가', '2027-01-05': '특별휴가',
+        '2027-01-06': '오전공가/오후특별휴가', '2027-01-07': '오전근무/오후공가',
+        '2027-01-08': '오전특별휴가/오후41조',
+    };
+    const s = hwpx.summarize(days);
+    assert.deepStrictEqual([s.other, s.work, s.fortyOne, s.total], [4, 0.5, 0.5, 5]);
+    const labels = hwpx.buildCalendarWeeks(days, null).flat().map(c => c.status).filter(Boolean);
+    assert.deepStrictEqual(labels, ['공가', '특별휴가', '공가/특휴', '근무/공가', '특휴/41조']);
+});
