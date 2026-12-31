@@ -10,11 +10,11 @@
   // ── 탭 ── 아이콘: 탭 ID → 저장된 아이콘 순. 모르는 탭은 저장된 아이콘을 그대로 쓴다.
   var TAB = {'schedule':'calendar-days','home':'layout-dashboard','tab_gyomu':'clipboard-list','tab_insung':'heart-handshake','tab_curriculum':'book-open','tab_sujeong':'school',
     'training':'graduation-cap','news':'newspaper','links':'link-2','collection':'chart-column','pdftools':'file-cog','tdist':'send','ailab':'sparkles','winter-schedule':'sun-snow',
-    'checklist':'list-checks','patrol':'moon-star','codocs':'table-2','rental':'package','recruitment':'user-search','zzoom':'presentation'};
+    'checklist':'list-checks','patrol':'moon-star','codocs':'table-2','doyak':'book-open','rental':'package','recruitment':'user-search','zzoom':'presentation'};
   var GROUPS = [
     ['일정·홈', ['schedule','home','news']],
     ['부서', ['tab_gyomu','tab_insung','tab_curriculum','tab_sujeong']],
-    ['업무 도구', ['training','winter-schedule','checklist','patrol','codocs','collection','tdist']],
+    ['업무 도구', ['training','winter-schedule','checklist','patrol','doyak','codocs','collection','tdist']],
     ['문서·AI', ['pdftools','ailab','links']],
     ['다른 앱', ['rental','recruitment','zzoom']]
   ];

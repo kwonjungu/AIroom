@@ -1010,5 +1010,12 @@
     "icon": "📝",
     "type": "builtin",
     "order": 16
+  },
+  {
+    "id": "doyak",
+    "title": "학습도약 계절학기",
+    "icon": "📘",
+    "type": "builtin",
+    "order": 17
   }
 ]

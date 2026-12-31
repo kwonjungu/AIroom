@@ -4,7 +4,7 @@ const freePort = () => new Promise((ok, no) => { const s = net.createServer(); s
 async function startServer(root, port) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'airoom-test-'));
     for (const f of ['server.js', 'package.json', 'index.html']) fs.copyFileSync(path.join(root, f), path.join(dir, f));
-    for (const f of ['lib', 'defaults', 'defaults-copy']) fs.cpSync(path.join(root, f), path.join(dir, f), { recursive: true });
+    for (const f of ['lib', 'defaults', 'defaults-copy', 'defaults-posting', 'templates']) fs.cpSync(path.join(root, f), path.join(dir, f), { recursive: true });
     for (const f of ['public', 'node_modules']) fs.symlinkSync(fs.realpathSync(path.join(root, f)), path.join(dir, f), 'junction');
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/UPSTASH|KV_REST|REDIS|VERCEL|GROQ|FIREBASE/i.test(k)));
     port = port || await freePort();

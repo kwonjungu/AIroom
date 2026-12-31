@@ -691,6 +691,7 @@ const KV_KEYS = {
     'checklist-extra-staff.json': 'checklist-extra-staff',
     'winter-schedule.json': 'winter-schedule',
     'patrol-log.json': 'patrol-log',
+    'doyak.json': 'doyak',
     'training-tracker.json': 'training-tracker',
     'bap-managers.json': 'bap-managers',
     'bap-bosses.json': 'bap-bosses',
@@ -2172,6 +2173,9 @@ app.get('/api/winter-schedule/xlsx', requireAuth, async (req, res) => {
     }
 });
 
+// ===== 학습도약 계절학기 (일자별 출석·수업 내용, 한글 운영 기록부) =====
+require('./lib/doyak')(app, { requireAuth, requireAdmin, rateLimit, limitKey: docPwLimitKey, withRedisLock, readData, writeData, decodeSign: v => hwpx.decodeSignaturePng(v) });
+
 // Export (전체 데이터 내보내기) — 관리자 전용
 app.get('/api/export', requireAdmin, async (req, res) => {
     try {
@@ -3341,6 +3345,7 @@ const POSTING_DATA = {
     'checklist-extra-staff': { file: 'checklist-extra-staff.json', fallback: [] },
     'winter-schedule': { file: 'winter-schedule.json', fallback: { config: { startDate: '', endDate: '', holidays: [], setAt: null }, entries: {} } },
     'patrol-log': { file: 'patrol-log.json', fallback: { config: null, days: {} } },
+    'doyak': { file: 'doyak.json', fallback: { config: null, records: {} } },
     'training-tracker': { file: 'training-tracker.json', fallback: { config: null, people: {} } },
     'vibe-progress': { file: 'vibe-progress.json', fallback: [] },
 };

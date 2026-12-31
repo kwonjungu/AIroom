@@ -1997,6 +1997,9 @@
     <!-- 내용은 public/lib/codocs.js 가 통째로 그린다 (두 SPA 공용 단일 사본) -->
     <div class="page" id="page-codocs"></div>
 
+    <!-- 학습도약 계절학기: 내용은 public/lib/doyak.js 가 그린다 (두 SPA 공용 단일 사본) -->
+    <div class="page" id="page-doyak"></div>
+
     <!-- 순찰 세팅 모달 -->
     <div class="modal-overlay" id="plSetupModal"><div class="modal" style="max-width:600px;">
         <div class="modal-header"><h2>⚙️ 방학 순찰 세팅</h2><button class="btn-close" onclick="closeModal('plSetupModal')">✕</button></div>
@@ -2505,7 +2508,8 @@ const DEFAULT_TABS=[
     // 링크 탭: 페이지를 그리지 않고 /rental 로 바로 이동 (GitHub Pages 미러에서도 열리게 절대 URL)
     {id:'rental',title:'교구 대여소',icon:'📦',type:'link',order:17,href:'https://a-iroom.vercel.app/rental'},
     {id:'recruitment',title:'채용 관리 시스템',icon:'📑',type:'link',order:18,href:'/recruitment'},
-    {id:'zzoom',title:'회의진행 앱',icon:'🗣️',type:'link',order:19,href:'/zzoom'}
+    {id:'zzoom',title:'회의진행 앱',icon:'🗣️',type:'link',order:19,href:'/zzoom'},
+    {id:'doyak',title:'학습도약 계절학기',icon:'📘',type:'builtin',order:20}
 ];
 let activeTabId='schedule';
 let isAdmin=false,activeCategory='all',selectedIcon='📎',trainingFilter='all';
@@ -3128,6 +3132,12 @@ window.CODOCS_HOST = {
     toast(m, t){ showToast(m, t); }
 };
 
+// 학습도약 계절학기 탭 — 처음 열 때만 모듈을 받는다. 저장소 주소 규칙은 codocs 로더와 같다.
+function doyakTab(){
+    const p=location.hostname.endsWith('github.io')?(location.pathname.indexOf('/public/')>=0?'lib/doyak.js':'public/lib/doyak.js'):'/lib/doyak.js';
+    import(new URL(p,location.href).href).then(m=>m.open(document.getElementById('page-doyak')))
+        .catch(()=>showToast('학습도약 화면을 불러오지 못했습니다. 새로고침해 주세요.','error'));
+}
 function switchPage(p,btn){
     if(p==='recruitment'){location.href=location.hostname.endsWith('github.io')?'https://a-iroom.vercel.app/recruitment':'/recruitment';return;}
     // 함께 만드는 문서에서 벗어나면 실시간 접속 표시를 정리한다
@@ -3160,6 +3170,7 @@ function switchPage(p,btn){
     if(p==='checklist'){clLoad().then(()=>renderChecklist()).catch(()=>renderChecklist());}
     if(p==='patrol'){plLoad().then(()=>renderPatrol()).catch(()=>renderPatrol());}
     if(p==='codocs'&&window.codocsOpen)window.codocsOpen();
+    if(p==='doyak')doyakTab();
     if(window.airDesign)airDesign.page();
 }
 

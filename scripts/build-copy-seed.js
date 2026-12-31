@@ -312,10 +312,11 @@ async function main() {
         { id: 'checklist', title: '확인대장', icon: '✅', type: 'builtin' },
         { id: 'patrol', title: '순찰일지', icon: '🌙', type: 'builtin' },
         { id: 'codocs', title: '함께 만드는 문서', icon: '📝', type: 'builtin' },
+        { id: 'doyak', title: '학습도약 계절학기', icon: '📘', type: 'builtin' },
     ];
     moreBuiltins.forEach(b => { if (!tabs.find(t => t.id === b.id)) tabs.push(b); });
     // 순서: 일정·홈·부서탭·연수·소식·링크·나머지
-    const orderIds = ['schedule', 'home', 'tab_gyomu', 'tab_insung', 'tab_curriculum', 'tab_sujeong', 'training', 'news', 'links', 'collection', 'pdftools', 'tdist', 'ailab', 'winter-schedule', 'checklist', 'patrol', 'codocs'];
+    const orderIds = ['schedule', 'home', 'tab_gyomu', 'tab_insung', 'tab_curriculum', 'tab_sujeong', 'training', 'news', 'links', 'collection', 'pdftools', 'tdist', 'ailab', 'winter-schedule', 'checklist', 'patrol', 'codocs', 'doyak'];
     tabs.sort((a, b) => orderIds.indexOf(a.id) - orderIds.indexOf(b.id));
     tabs.forEach((t, i) => { t.order = i; });
     write('tabs.json', tabs);

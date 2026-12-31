@@ -203,6 +203,14 @@ package.json에 `main`/`start`가 있어 Vercel이 Node 서버로 인식하므�
 
 ---
 
+## 학습도약 계절학기 탭 (doyak, 2026-12-31) — 일자별 출석·수업 내용
+
+- **파일**: 화면 `public/lib/doyak.js`(두 SPA 공용, `switchPage`의 `doyakTab()`이 처음 열 때 import), 서버 `lib/doyak.js`, 한글 `lib/doyak-hwpx.js` + `templates/doyak-record-template.hwpx`(운영계획서 붙임1 양식), 시험 `tests/doyak.test.js`.
+- **저장**: Redis `doyak` = `{config, records:{"A|2027-01-04":{teacher, periods[4]{content,att,notes}, sign, rev, updatedAt}}}`. 반+날짜 한 장 단위 PATCH, `rev`가 다르면 409(화면이 어느 쪽을 남길지 묻는다). `DATA_ROUTES`(전체 덮어쓰기)에는 넣지 않는다.
+- **명단은 저장소에 넣지 않는다**(공개 저장소). 관리자가 "명단 설정"에 글로 붙여 넣는다. 형식은 `parseSetup`. 다시 저장해도 이미 쓴 기록은 남는다.
+- 서명 그림은 GET 응답에 싣지 않고(`hasSign`만) 한글 파일에만 넣는다. 지도교사 이름이 바뀌면 서명을 지운다.
+- 미리보기·인쇄는 `/zzoom/convert/index.js`(rhwp)를 그대로 쓴다. 한글 양식은 하루 1쪽 고정(`BODY_H`), 학생 수에 맞춰 행 높이와 글자 크기가 줄어든다.
+
 ## 공용 캘린더 예시 (/calandar) — 2026-09
 
 바이브코딩 연수 **6칸(서버 활용)** 에서 "여럿이 같이 쓰는 앱"을 보여 주는 시연용 페이지.
